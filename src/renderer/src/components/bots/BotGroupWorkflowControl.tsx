@@ -91,11 +91,24 @@ export function BotGroupWorkflowControl({
             aria-label={mode === 'lead' ? '选择主 Agent' : '选择严格省流执行 Agent'}
             value={leadId ?? ''}
             onChange={(event) => setBotGroupLeadAgent(group.id, event.target.value || null)}
-            className="max-w-28 bg-transparent text-[11px] font-semibold outline-none"
+            className="max-w-28 bg-transparent text-[11px] font-semibold outline-none [color-scheme:dark]"
           >
-            {leadId === null ? <option value="">请选择</option> : null}
+            {leadId === null ? (
+              <option
+                value=""
+                className="bg-zinc-900 text-zinc-100"
+                style={{ backgroundColor: '#18181b', color: '#f4f4f5' }}
+              >
+                请选择
+              </option>
+            ) : null}
             {localMembers.map((member) => (
-              <option key={member.id} value={member.id}>
+              <option
+                key={member.id}
+                value={member.id}
+                className="bg-zinc-900 text-zinc-100"
+                style={{ backgroundColor: '#18181b', color: '#f4f4f5' }}
+              >
                 {member.name}
               </option>
             ))}
