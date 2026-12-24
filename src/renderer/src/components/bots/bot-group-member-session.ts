@@ -93,10 +93,18 @@ export function buildBotGroupMemberSessionSnapshot(input: {
       ? {
           modelChoices,
           ...(selectedModel ? { selectedModel } : {}),
-          canSetModel: modelOption?.settable === true,
+          // Match the native picker: agent-session transports may accept a model switch during a turn.
+          // session.busy also includes prompts/queues that only safeguard reset, not model changes.
+          canSetModel:
+            modelOption?.settable === true &&
+            (!input.isWorking || modelOption.transport === 'agent-session'),
           ...(modelOption?.disabledReason
             ? { modelDisabledReason: modelOption.disabledReason }
-            : {})
+            : input.isWorking &&
+                modelOption?.settable === true &&
+                modelOption.transport !== 'agent-session'
+              ? { modelDisabledReason: '当前正在工作，结束后可切换模型' }
+              : {})
         }
       : {}),
     context: usage

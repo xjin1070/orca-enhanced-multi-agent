@@ -174,7 +174,9 @@ function MemberModelPicker({
   const [pending, setPending] = useState<string | null>(null)
   const [result, setResult] = useState<string | null>(null)
   const choices = session.modelChoices ?? []
-  const locked = session.busy || session.canSetModel === false
+  // Use the provider-backed eligibility from the snapshot. session.busy also covers pending prompts and
+  // queued messages used to safeguard context reset; those do not make the model selector busy.
+  const locked = session.canSetModel === false
   const selected = pending ?? session.selectedModel ?? ''
   const lockReason = session.busy
     ? '当前正在工作，结束后可切换模型'

@@ -183,7 +183,8 @@ describe('explicit per-member model selection', () => {
   it('exposes provider choices and invokes only the registered model setter', async () => {
     const options = modelOptions('reported').map((option) => ({
       ...option,
-      settable: true
+      settable: true,
+      transport: 'agent-session'
     })) as SessionOptionDescriptor[]
     const snapshot = buildBotGroupMemberSessionSnapshot({
       sessionId: 'session-model',
@@ -195,6 +196,17 @@ describe('explicit per-member model selection', () => {
       messages: [],
       busy: false
     })
+    const busySnapshot = buildBotGroupMemberSessionSnapshot({
+      sessionId: 'session-model',
+      agent: 'dsh',
+      status: 'ready',
+      isWorking: true,
+      optionSnapshot: options,
+      contextUsage: null,
+      messages: [],
+      busy: true
+    })
+    expect(busySnapshot.canSetModel).toBe(true)
     expect(snapshot).toMatchObject({
       modelChoices: [{ value: 'deepseek-v4', label: 'DeepSeek V4.1 Flash' }],
       selectedModel: 'deepseek-v4',
