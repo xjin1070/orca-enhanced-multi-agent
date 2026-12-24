@@ -111,5 +111,6 @@ const WORKFLOW_DESCRIPTIONS: Record<BotGroupWorkflowMode, string> = {
   lead: '由选定的主 Agent 拆解、分配并汇总',
   claim: '成员先声明并认领任务，再分工执行',
   arena: '所有成员独立完成同一任务供比较',
-  strict: '仅一名执行 Agent 直接回答，减少转交与巡检'
+  strict:
+    '仅一名执行 Agent 直接回答，减少转交与巡检。属于提示词约定，不硬性限制工具调用、步数、输出长度或 token 预算。'
 }
