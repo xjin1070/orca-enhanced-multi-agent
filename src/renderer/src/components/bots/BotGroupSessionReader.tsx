@@ -19,6 +19,12 @@ import {
 import { rowsBesideStreamedText } from '../../../../shared/agent-session/view/structured-agent-session-streamed-text-rows'
 import { structuredAgentTurnAnchors } from '../../../../shared/native-chat/transcript/turns/native-chat-turn-membership'
 import { useBotGroupSessionHistoryPaging } from './use-bot-group-session-history-paging'
+import {
+  buildBotGroupMemberSessionSnapshot,
+  clearBotGroupMemberSession,
+  publishBotGroupMemberSession,
+  registerBotGroupMemberSessionAction
+} from './bot-group-member-session'
 
 /** The question a member asked without stopping, as its own chat would show it. */
 export type BotGroupMemberAsyncQuestion = {
@@ -187,6 +193,47 @@ export const BotGroupSessionReader = memo(function BotGroupSessionReader({
     report(turn.sessionId, session)
   }, [turn.sessionId, report, session])
   useEffect(() => () => report(turn.sessionId, null), [turn.sessionId, report])
+  const memberSession = useMemo(
+    () =>
+      buildBotGroupMemberSessionSnapshot({
+        sessionId: turn.sessionId,
+        agent: activeAgent,
+        status: controller.status,
+        isWorking: controller.isWorking,
+        optionSnapshot: controller.optionSnapshot,
+        contextUsage: controller.contextUsage,
+        messages: controller.messages,
+        conversationCommands: controller.conversationCommands,
+        busy:
+          controller.isWorking ||
+          controller.pending.length > 0 ||
+          controller.prompts.length > 0 ||
+          controller.queuedMessages.cards.length > 0
+      }),
+    [
+      turn.sessionId,
+      activeAgent,
+      controller.status,
+      controller.isWorking,
+      controller.optionSnapshot,
+      controller.contextUsage,
+      controller.messages,
+      controller.conversationCommands,
+      controller.pending.length,
+      controller.prompts.length,
+      controller.queuedMessages.cards.length
+    ]
+  )
+  useEffect(() => {
+    publishBotGroupMemberSession(memberSession)
+  }, [memberSession])
+  useEffect(() => () => clearBotGroupMemberSession(turn.sessionId), [turn.sessionId])
+  useEffect(() => {
+    registerBotGroupMemberSessionAction(turn.sessionId, () =>
+      controller.runConversationCommand('clear')
+    )
+    return () => registerBotGroupMemberSessionAction(turn.sessionId, null)
+  }, [turn.sessionId, controller.runConversationCommand])
   return null
 })
 

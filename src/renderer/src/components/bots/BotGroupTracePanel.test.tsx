@@ -59,6 +59,27 @@ describe('BotGroupTracePanel modes', () => {
   })
 })
 
+describe('BotGroupTracePanel compaction boundary', () => {
+  const compaction = {
+    key: 'compact-1',
+    afterObservableSteps: 2,
+    tokensBefore: 56800,
+    tokensAfter: 21000,
+    idle: false
+  }
+
+  it('shows a provider-confirmed compaction boundary even when trace mode is Off, and in Summary counts', () => {
+    const { rerender } = render(<BotGroupTracePanel items={[]} compactions={[compaction]} />)
+    expect(screen.getByText('上下文已压缩 · 56.8k → 21k tokens')).toBeTruthy()
+    expect(screen.getByText(/已显示的 2 个可观察步骤之后/)).toBeTruthy()
+    expect(screen.getByText(/底层摘要保留/)).toBeTruthy()
+    setBotGroupTraceMode('summary')
+    rerender(<BotGroupTracePanel items={items} compactions={[compaction]} />)
+    expect(screen.getByText('执行过程')).toBeTruthy()
+    expect(screen.getByText('工具 1 · 思考摘要 1 · 1 进行中 · 上下文压缩 1')).toBeTruthy()
+  })
+})
+
 describe('BotGroupTraceModeControl', () => {
   it('switches persisted preference between Off, Summary and Detailed', () => {
     render(<BotGroupTraceModeControl />)

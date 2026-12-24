@@ -23,6 +23,10 @@ export type StructuredAgentContextUsage = {
   percentage: number
   /** True when the count comes from the last response rather than a report. */
   estimated: boolean
+  /** Model named by the provider's own context report, when one was reported. */
+  reportedModel?: string
+  /** Where the provider says it auto-compacts, only from an explicit context report. */
+  autoCompactAtTokens?: number
   /** The provider's breakdown; empty for an estimate. */
   categories: readonly AgentSessionContextUsageCategory[]
 }
@@ -125,6 +129,10 @@ function summarizeStructuredAgentContextFacts({
       windowTokens: fact.windowTokens,
       percentage: fact.percentage,
       estimated: false,
+      ...(fact.model ? { reportedModel: fact.model } : {}),
+      ...(fact.autoCompactAtTokens !== undefined
+        ? { autoCompactAtTokens: fact.autoCompactAtTokens }
+        : {}),
       categories: fact.categories
     }
   }

@@ -361,7 +361,7 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
               ) : null
             }
           />
-          <BotGroupProgressBoard members={members} reads={merged.reads} />
+          <BotGroupProgressBoard members={members} reads={merged.reads} group={group} />
           <fieldset disabled={offline} className="contents">
             {/* A member's kept rows show while its refresh failed: say so above them, with Retry. */}
             {merged.ready && merged.failedRetry ? (
