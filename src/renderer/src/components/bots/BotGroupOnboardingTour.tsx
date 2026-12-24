@@ -2,6 +2,8 @@ import { Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  BOT_GROUP_ONBOARDING_STEPS,
+  consumePendingBotGroupOnboardingTour,
   markBotGroupOnboardingSeen,
   onOpenBotGroupOnboardingTour,
   shouldAutoOpenBotGroupOnboarding
@@ -35,8 +37,8 @@ export const BOT_GROUP_ONBOARDING_STEPS: readonly BotGroupOnboardingStep[] = [
   {
     id: 'workflow',
     title: '顶部：选择运行模式',
-    body: '可选择自由讨论、主 Agent 统筹、成员自主认领、并行评比或严格省流；主 Agent 模式会显示负责人选择器和醒目徽标。输入框上方的动作按钮会随模式变成「发送给主 Agent」「发布到任务池」、「发起并行评比」或「严格省流发送」。严格省流只让选定的执行 Agent 直接回答，并提示禁止主动转交、探索性读取、重复验证和过程汇报。',
-    tip: '当前为实验性工作流引导：消息会附带对应协作约定，右侧显示分配任务与活动状态，但尚未实现后端持久任务锁和文件隔离。',
+    body: '顶部选择自由讨论、主 Agent 统筹、成员自主认领、并行评比或严格省流。主 Agent 模式下，用「主 Agent」下拉菜单切换负责人；底部按钮随模式变成「发送给主 Agent」「发布到任务池」「发起并行评比」或「严格省流发送」。旁边的「子Agent」开关决定是否允许成员调用自己的原生子 Agent：团队模式默认允许，严格省流默认禁用，也可手动允许但可能增加成本。严格省流只是提示词约定，不硬性限制工具、步数、输出长度或 token 预算。',
+    tip: '当前是前端工作流原型：协作约定会附加到消息，右侧显示分配状态；尚无后端任务锁、独立工作区或强制工具限制。',
     target: 'workflow-mode'
   },
   {
@@ -63,7 +65,7 @@ export const BOT_GROUP_ONBOARDING_STEPS: readonly BotGroupOnboardingStep[] = [
   {
     id: 'board',
     title: '右侧：Agent 协作实时面板',
-    body: '每张卡显示 Agent 状态、任务、专属会话、模型和上下文。上下文按上次响应估算会明确标注；自动压缩阈值只在底层真实上报时出现。',
+    body: '每张卡显示 Agent 状态、任务、专属会话、模型和上下文。展开「详细」卡后，可在「模型」下拉框为该 Agent 快捷切换模型；选项由它自己的提供商提供，工作中或不支持热切换时会禁用。上下文按上次响应估算会明确标注；自动压缩阈值只在底层真实上报时出现。',
     tip: '右上角「?」可以随时重新打开这张教程。',
     target: 'progress-board'
   },
@@ -96,7 +98,7 @@ export const BOT_GROUP_ONBOARDING_STEPS: readonly BotGroupOnboardingStep[] = [
   {
     id: 'ready',
     title: '准备好了',
-    body: '记住三步：左侧选协作组，顶部筛成员和看过程，右侧看会话与调整显示方式。现在可以开始协作，也可以先试试切换一个 Agent 的显示方式。'
+    body: '记住三步：左侧选协作组，顶部选运行模式与子 Agent 策略，右侧看进度、切换模型和调整显示方式。以后忘记操作时，随时点 Bots 标题栏的「+」→「新手引导」重看这张教程，或点右侧面板的「?」。现在可以开始协作。'
   }
 ]
 
@@ -151,7 +153,7 @@ export function BotGroupOnboardingTour({
   useEffect(() => {
     if (!enabled || autoHandled.current) return
     autoHandled.current = true
-    if (shouldAutoOpenBotGroupOnboarding()) {
+    if (shouldAutoOpenBotGroupOnboarding() || consumePendingBotGroupOnboardingTour()) {
       setIndex(0)
       setOpen(true)
     }
@@ -160,6 +162,7 @@ export function BotGroupOnboardingTour({
   useEffect(
     () =>
       onOpenBotGroupOnboardingTour(() => {
+        consumePendingBotGroupOnboardingTour()
         setIndex(0)
         setOpen(true)
       }),

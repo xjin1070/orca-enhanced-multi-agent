@@ -1,5 +1,5 @@
 import React from 'react'
-import { Download, FolderPlus, LayoutTemplate, Link2, Plus, Users } from 'lucide-react'
+import { BookOpen, Download, FolderPlus, LayoutTemplate, Link2, Plus, Users } from 'lucide-react'
 import { BotFaceIcon } from '@/components/icons/BotFaceIcon'
 import { Button } from '@/components/ui/button'
 import {
@@ -13,6 +13,7 @@ import { MenuItemBlockedReason } from '@/components/ui/menu-item-blocked-reason'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslate } from '@/i18n/use-translate'
 import { openBotShareLink } from './sharing/bot-share-receive-open'
+import { openBotGroupOnboardingTour } from './bot-group-onboarding-state'
 import { openBotTemplates } from './templates/bot-templates-open'
 
 export function BotSidebarNewMenu({
@@ -103,6 +104,11 @@ export function BotSidebarNewMenu({
         <DropdownMenuItem onSelect={onImport}>
           <Download />
           {t('bots.import.menu', 'Import from another app…')}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => openBotGroupOnboardingTour()}>
+          <BookOpen />
+          {t('bots.section.onboarding', '新手引导')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

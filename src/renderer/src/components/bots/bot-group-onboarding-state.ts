@@ -1,6 +1,7 @@
 // First-open onboarding preference is renderer-local; it never touches Bot group or provider state.
 const STORAGE_KEY = 'agent-collaboration-onboarding-seen-v1'
 const OPEN_EVENT = 'orca:agent-collaboration:open-onboarding'
+let pendingOpen = false
 
 export function shouldAutoOpenBotGroupOnboarding(): boolean {
   try {
@@ -19,7 +20,15 @@ export function markBotGroupOnboardingSeen(): void {
 }
 
 export function openBotGroupOnboardingTour(): void {
+  // Remember the request if no group chat is mounted yet; the next enabled tour consumes it.
+  pendingOpen = true
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(OPEN_EVENT))
+}
+
+export function consumePendingBotGroupOnboardingTour(): boolean {
+  const pending = pendingOpen
+  pendingOpen = false
+  return pending
 }
 
 export function onOpenBotGroupOnboardingTour(listener: () => void): () => void {
@@ -28,6 +37,7 @@ export function onOpenBotGroupOnboardingTour(listener: () => void): () => void {
 }
 
 export function resetBotGroupOnboardingForTests(): void {
+  pendingOpen = false
   try {
     if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY)
   } catch {}
