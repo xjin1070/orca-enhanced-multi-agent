@@ -101,7 +101,6 @@ export function useBotGroupSessions(): {
 export const BotGroupSessionReader = memo(function BotGroupSessionReader({
   target,
   turn,
-  chosen = false,
   visible,
   report
 }: {
@@ -124,7 +123,8 @@ export const BotGroupSessionReader = memo(function BotGroupSessionReader({
     target,
     isVisible: visible,
     readRailOutline: false,
-    readComposerOptions: chosen,
+    // PoC observability: every member must report its own model/commands, not only the reply recipient.
+    readComposerOptions: true,
     queueFollowUps: true,
     ...structuredAgentSessionHostExecutionArgs(hostExecution)
   })

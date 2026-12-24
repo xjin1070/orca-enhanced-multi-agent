@@ -40,11 +40,12 @@ export function reportedMemberModel(
   if (!['reported', 'applied'].includes(row.valueSource) && !row.kind.reportedValue)
     return undefined
   const current = row.fallbackModel ?? row.kind.reportedValue ?? row.kind.currentValue
-  if (!current) return undefined
+  if (!current || current.toLowerCase() === 'unknown') return undefined
   const choice =
     row.kind.choices?.find((candidate) => candidate.value === current) ??
     row.kind.choices?.find((candidate) => candidate.value === row.kind.currentValue)
-  return choice?.label ?? current
+  const label = choice?.label ?? current
+  return label.toLowerCase() === 'unknown' ? undefined : label
 }
 
 export function buildBotGroupMemberSessionSnapshot(input: {
