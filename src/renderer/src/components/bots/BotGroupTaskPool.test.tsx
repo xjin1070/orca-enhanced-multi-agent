@@ -29,7 +29,7 @@ afterEach(() => {
 })
 
 describe('BotGroupTaskPool docked panel', () => {
-  it('docks to the right edge and resizes width/height from its borders', () => {
+  it('docks to the right edge, keeps the right edge anchored while resizing from left, and enforces size caps', () => {
     render(<BotGroupTaskPool group={group} members={[]} />)
     fireEvent.click(screen.getByRole('button', { name: /任务池/ }))
     const panel = screen.getByRole('dialog', { name: '本群任务池' })
@@ -41,15 +41,29 @@ describe('BotGroupTaskPool docked panel', () => {
     expect(panel.style.height).toBe('640px')
     const left = panel.querySelector('[data-task-pool-resize="left"]')!
     expect(left.className).toContain('cursor-ew-resize')
+    // Drag the left border inward: width shrinks to its minimum, but right edge stays at 1024.
     fireEvent.mouseDown(left, { button: 0, clientX: 420, clientY: 120 })
-    fireEvent.mouseMove(window, { clientX: 300, clientY: 120 })
-    expect(panel.style.width).toBe('540px')
+    fireEvent.mouseMove(window, { clientX: 500, clientY: 120 })
+    expect(panel.style.width).toBe('340px')
+    expect(panel.style.left).toBe('684px')
+    fireEvent.mouseUp(window)
+    // Drag the left border far outward: width stops at the explicit maximum of 760, still anchored at 1024.
+    fireEvent.mouseDown(left, { button: 0, clientX: 420, clientY: 120 })
+    fireEvent.mouseMove(window, { clientX: -1000, clientY: 120 })
+    expect(panel.style.width).toBe('760px')
+    expect(panel.style.left).toBe('264px')
     fireEvent.mouseUp(window)
     const bottom = panel.querySelector('[data-task-pool-resize="bottom"]')!
     expect(bottom.className).toContain('cursor-ns-resize')
+    // Bottom drag up shrinks height without moving the top.
     fireEvent.mouseDown(bottom, { button: 0, clientY: 640 })
-    fireEvent.mouseMove(window, { clientY: 700 })
-    expect(panel.style.height).toBe('700px')
+    fireEvent.mouseMove(window, { clientY: 560 })
+    expect(panel.style.height).toBe('560px')
+    fireEvent.mouseUp(window)
+    // Huge downward drag is clamped to the available chat bottom (768 - top 56 = 712).
+    fireEvent.mouseDown(bottom, { button: 0, clientY: 560 })
+    fireEvent.mouseMove(window, { clientY: 1000 })
+    expect(panel.style.height).toBe('712px')
     fireEvent.mouseUp(window)
   })
   it('stays open outside while pinned and closes outside after unpin; content scrolls independently', async () => {
@@ -94,6 +108,12 @@ describe('BotGroupTaskPool docked panel', () => {
     expect(panel.getAttribute('data-task-pool-dock')).toBe('floating')
     expect(panel.style.left).toBe('454px')
     expect(panel.style.top).toBe('128px')
+    const floatingLeft = panel.querySelector('[data-task-pool-resize="left"]')!
+    fireEvent.mouseDown(floatingLeft, { button: 0, clientX: 500, clientY: 300 })
+    fireEvent.mouseMove(window, { clientX: 580, clientY: 300 })
+    expect(panel.style.width).toBe('340px')
+    expect(panel.style.left).toBe('534px')
+    fireEvent.mouseUp(window)
     fireEvent.mouseUp(window, { clientX: 500, clientY: 180 })
     handle = panel.querySelector('[data-task-pool-drag-handle]')!
     fireEvent.mouseDown(handle, { button: 0, clientX: 500, clientY: 180 })

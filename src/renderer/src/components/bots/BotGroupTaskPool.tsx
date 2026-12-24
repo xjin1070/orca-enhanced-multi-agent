@@ -287,6 +287,9 @@ const TASK_POOL_DEFAULT: TaskPoolPrefs = {
 const TASK_POOL_MIN_WIDTH = 340
 const TASK_POOL_MIN_HEIGHT = 320
 const TASK_POOL_TOP = 56
+const TASK_POOL_MAX_WIDTH = 760
+const TASK_POOL_MAX_HEIGHT = 860
+const TASK_POOL_MAX_SIDEBAR_HEIGHT = 760
 type DockMode = 'chat-edge' | 'floating' | 'sidebar'
 type Point = { x: number; y: number }
 type RectLike = {
@@ -304,6 +307,9 @@ type ResizeSession = {
   startY: number
   startWidth: number
   startHeight: number
+  startLeft: number
+  startTop: number
+  startRight: number
   sidebarDocked: boolean
 }
 type DragSession = {
@@ -328,17 +334,23 @@ function readTaskPoolPrefs(): TaskPoolPrefs {
       width: clamp(
         Number(parsed.width) || TASK_POOL_DEFAULT.width,
         TASK_POOL_MIN_WIDTH,
-        window.innerWidth - 8
+        Math.min(TASK_POOL_MAX_WIDTH, Math.max(TASK_POOL_MIN_WIDTH, window.innerWidth - 8))
       ),
       height: clamp(
         Number(parsed.height) || TASK_POOL_DEFAULT.height,
         TASK_POOL_MIN_HEIGHT,
-        window.innerHeight - TASK_POOL_TOP - 8
+        Math.min(
+          TASK_POOL_MAX_HEIGHT,
+          Math.max(TASK_POOL_MIN_HEIGHT, window.innerHeight - TASK_POOL_TOP - 8)
+        )
       ),
       sidebarHeight: clamp(
         Number(parsed.sidebarHeight) || TASK_POOL_DEFAULT.sidebarHeight,
         TASK_POOL_MIN_HEIGHT,
-        Math.max(TASK_POOL_MIN_HEIGHT, window.innerHeight - 120)
+        Math.min(
+          TASK_POOL_MAX_SIDEBAR_HEIGHT,
+          Math.max(TASK_POOL_MIN_HEIGHT, window.innerHeight - 120)
+        )
       )
     }
   } catch {
@@ -547,13 +559,28 @@ export function BotGroupTaskPool({
       event.preventDefault()
       event.stopPropagation()
       const sidebarDocked = dock === 'sidebar'
+      const measured = panelRef.current?.getBoundingClientRect()
+      const startWidth =
+        panelRef.current?.offsetWidth ||
+        (measured && measured.width > 0 ? measured.width : prefs.width)
+      const startHeight =
+        panelRef.current?.offsetHeight ||
+        (measured && measured.height > 0
+          ? measured.height
+          : sidebarDocked
+            ? prefs.sidebarHeight
+            : prefs.height)
+      const startLeft = measured && measured.width > 0 ? measured.left : position.x
+      const startTop = measured && measured.height > 0 ? measured.top : position.y
       const session: ResizeSession = {
         edge: sidebarDocked ? 'bottom' : edge,
         startX: event.clientX,
         startY: event.clientY,
-        startWidth: panelRef.current?.offsetWidth || prefs.width,
-        startHeight:
-          panelRef.current?.offsetHeight || (sidebarDocked ? prefs.sidebarHeight : prefs.height),
+        startWidth,
+        startHeight,
+        startLeft,
+        startTop,
+        startRight: startLeft + startWidth,
         sidebarDocked
       }
       resizeRef.current = session
@@ -563,39 +590,35 @@ export function BotGroupTaskPool({
       const onMouseMove = (moveEvent: MouseEvent): void => {
         moveEvent.preventDefault()
         const bounds = getChatBounds()
-        const maxWidth = Math.max(TASK_POOL_MIN_WIDTH, sidebarDocked ? bounds.width : bounds.width)
-        const maxHeight = sidebarDocked
-          ? Math.max(TASK_POOL_MIN_HEIGHT, window.innerHeight - 120)
-          : Math.max(TASK_POOL_MIN_HEIGHT, bounds.height - TASK_POOL_TOP - 8)
-        setPrefs((current) => ({
-          ...current,
-          ...(session.edge === 'bottom' || sidebarDocked
-            ? {}
-            : {
-                width: clamp(
-                  session.startWidth - (moveEvent.clientX - session.startX),
-                  TASK_POOL_MIN_WIDTH,
-                  maxWidth
-                )
-              }),
-          ...(sidebarDocked
-            ? {
-                sidebarHeight: clamp(
-                  session.startHeight + (moveEvent.clientY - session.startY),
-                  TASK_POOL_MIN_HEIGHT,
-                  maxHeight
-                )
-              }
-            : session.edge === 'left'
-              ? {}
-              : {
-                  height: clamp(
-                    session.startHeight + (moveEvent.clientY - session.startY),
-                    TASK_POOL_MIN_HEIGHT,
-                    maxHeight
-                  )
-                })
-        }))
+        const deltaX = moveEvent.clientX - session.startX
+        const deltaY = moveEvent.clientY - session.startY
+        if (session.sidebarDocked) {
+          const maxHeight = Math.max(
+            TASK_POOL_MIN_HEIGHT,
+            Math.min(TASK_POOL_MAX_SIDEBAR_HEIGHT, window.innerHeight - 120)
+          )
+          setPrefs((current) => ({
+            ...current,
+            sidebarHeight: clamp(session.startHeight + deltaY, TASK_POOL_MIN_HEIGHT, maxHeight)
+          }))
+          return
+        }
+        // Horizontal resize is anchored to the right edge: dragging the left border right narrows the card without moving its right side.
+        if (session.edge === 'left' || session.edge === 'corner') {
+          const rightEdge = Math.min(session.startRight, bounds.right)
+          const maxWidthByChat = Math.max(TASK_POOL_MIN_WIDTH, rightEdge - bounds.left)
+          const maxWidth = Math.min(TASK_POOL_MAX_WIDTH, maxWidthByChat)
+          const nextWidth = clamp(session.startWidth - deltaX, TASK_POOL_MIN_WIDTH, maxWidth)
+          setPrefs((current) => ({ ...current, width: nextWidth }))
+          setPosition((current) => ({ ...current, x: rightEdge - nextWidth }))
+        }
+        // Vertical resize is anchored to the top edge and may never extend below the chat pane or beyond the global cap.
+        if (session.edge === 'bottom' || session.edge === 'corner') {
+          const maxHeightByChat = Math.max(TASK_POOL_MIN_HEIGHT, bounds.bottom - session.startTop)
+          const maxHeight = Math.min(TASK_POOL_MAX_HEIGHT, maxHeightByChat)
+          const nextHeight = clamp(session.startHeight + deltaY, TASK_POOL_MIN_HEIGHT, maxHeight)
+          setPrefs((current) => ({ ...current, height: nextHeight }))
+        }
       }
       const finish = (): void => {
         window.removeEventListener('mousemove', onMouseMove)
