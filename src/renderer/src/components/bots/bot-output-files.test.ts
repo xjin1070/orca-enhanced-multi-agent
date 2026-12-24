@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { NativeChatBlock } from '../../../../shared/native-chat/native-chat-types'
-import { extractBotOutputFiles } from './bot-output-files'
+import { extractBotOutputFiles, resolveBotOutputFilesWithToolPaths } from './bot-output-files'
 
 const text = (value: string): NativeChatBlock => ({ type: 'text', text: value }) as NativeChatBlock
 
@@ -54,5 +54,56 @@ describe('extractBotOutputFiles', () => {
       }
     ])
     expect(files.map((file) => file.name)).toEqual(['论文.pdf'])
+  })
+  it('resolves relative prose names to absolute paths actually present in tool activity and drops hypothetical names', () => {
+    const messages = [
+      {
+        role: 'assistant',
+        blocks: [
+          {
+            type: 'tool-call',
+            name: 'Bash',
+            input: { command: 'cd "D:\\work\\交付" && dotnet build -o D:\\work\\交付\\dist' }
+          } as NativeChatBlock,
+          {
+            type: 'tool-result',
+            output:
+              'Built D:\\work\\交付\\dist\\T10GastricPlatform_1.4.0_x64-setup.exe and D:\\work\\交付\\Android\\t10-platform-1.4.0.apk',
+            isError: false
+          } as NativeChatBlock,
+          text(
+            '交付 `T10GastricPlatform_1.4.0_x64-setup.exe`、`t10-platform-1.4.0.apk`、`not-exist.exe`、`E:\\archive\\report.pdf`'
+          )
+        ]
+      }
+    ]
+    const candidates = extractBotOutputFiles(messages)
+    const files = resolveBotOutputFilesWithToolPaths(candidates, messages)
+    expect(files).toEqual([
+      {
+        path: 'D:\\work\\交付\\dist\\T10GastricPlatform_1.4.0_x64-setup.exe',
+        name: 'T10GastricPlatform_1.4.0_x64-setup.exe'
+      },
+      { path: 'D:\\work\\交付\\Android\\t10-platform-1.4.0.apk', name: 't10-platform-1.4.0.apk' },
+      { path: 'E:\\archive\\report.pdf', name: 'report.pdf' }
+    ])
+  })
+  it('deduplicates different relative spellings that resolve to the same real tool path and ignores private reasoning', () => {
+    const messages = [
+      { role: 'reasoning', blocks: [text('secret D:\\private\\never.exe')] },
+      {
+        role: 'assistant',
+        blocks: [
+          {
+            type: 'tool-call',
+            name: 'Bash',
+            input: { command: 'dir D:\\deliver\\releases.json' }
+          } as NativeChatBlock,
+          text('见 `releases.json` 和 `./releases.json`，不要 `never.exe`')
+        ]
+      }
+    ]
+    const files = resolveBotOutputFilesWithToolPaths(extractBotOutputFiles(messages), messages)
+    expect(files).toEqual([{ path: 'D:\\deliver\\releases.json', name: 'releases.json' }])
   })
 })

@@ -104,3 +104,87 @@ export function extractBotOutputFiles(
   }
   return files
 }
+
+const normalizeOutputPath = (value: string): string =>
+  value
+    .replace(/\\/g, '/')
+    .replace(/\/{2,}/g, '/')
+    .toLowerCase()
+const OUTPUT_TOOL_PATH_RE = new RegExp(
+  `[A-Za-z]:[\\\\/][^\\r\\n"'<>|?*\`]*?\\.(?:${EXTENSIONS})(?![A-Za-z0-9_])|(?:\\/[^\\s"'<>|?*\`]+)+\\.(?:${EXTENSIONS})(?![A-Za-z0-9_])`,
+  'gi'
+)
+
+/** Absolute file paths explicitly present in tool-call inputs/results of this turn. Bounded; never reads reasoning. */
+function collectToolOutputPaths(messages: readonly OutputMessage[]): string[] {
+  const paths: string[] = []
+  const seen = new Set<string>()
+  const addText = (raw: string): void => {
+    if (raw.length < 4 || paths.length >= 800) return
+    const text = raw.length <= 8000 ? raw : raw.slice(0, 8000)
+    for (const match of text.matchAll(OUTPUT_TOOL_PATH_RE)) {
+      const path = trimEnd(match[0])
+      const key = normalizeOutputPath(path)
+      if (!FILE_END.test(path) || seen.has(key)) continue
+      seen.add(key)
+      paths.push(path)
+      if (paths.length >= 800) return
+    }
+  }
+  const walk = (value: unknown, depth: number): void => {
+    if (depth > 4 || paths.length >= 800) return
+    if (typeof value === 'string') {
+      addText(value)
+      return
+    }
+    if (Array.isArray(value)) {
+      for (const item of value.slice(0, 40)) walk(item, depth + 1)
+      return
+    }
+    if (value && typeof value === 'object') {
+      for (const item of Object.values(value).slice(0, 40)) walk(item, depth + 1)
+    }
+  }
+  for (const message of messages) {
+    if (message.role === 'reasoning') continue
+    for (const block of message.blocks) {
+      if (block.type === 'tool-call') walk(block.input, 0)
+      else if (block.type === 'tool-result' && block.output.length <= 8000) addText(block.output)
+      else if (block.type === 'text' && message.role === 'user' && block.text.length <= 8000)
+        addText(block.text)
+    }
+  }
+  return paths
+}
+
+/** Pure renderer-side resolution: relative prose names are replaced by absolute paths actually present in this
+ *  turn's tool inputs/results. Unmatched hypothetical names are omitted. No filesystem or runtime RPC here. */
+export function resolveBotOutputFilesWithToolPaths(
+  files: readonly BotOutputFile[],
+  messages: readonly OutputMessage[]
+): BotOutputFile[] {
+  const toolPaths = collectToolOutputPaths(messages)
+  const resolved: BotOutputFile[] = []
+  const seen = new Set<string>()
+  const add = (file: BotOutputFile): void => {
+    const key = normalizeOutputPath(file.path)
+    if (seen.has(key)) return
+    seen.add(key)
+    resolved.push(file)
+  }
+  for (const file of files) {
+    const normalized = file.path.replace(/\\/g, '/').replace(/^\.\//, '')
+    if (/^(?:[A-Za-z]:\/|\/)/.test(normalized)) {
+      add(file)
+      continue
+    }
+    const suffix = normalized.toLowerCase()
+    let matched: string | undefined
+    for (const candidate of toolPaths) {
+      const path = candidate.replace(/\\/g, '/').toLowerCase()
+      if (path === suffix || path.endsWith(`/${suffix}`)) matched = candidate
+    }
+    if (matched) add({ path: matched, name: nameOf(matched) })
+  }
+  return resolved
+}

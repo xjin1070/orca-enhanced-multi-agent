@@ -58,7 +58,7 @@ import { useBotGroupOutputCollapsed } from './bot-group-collapsed-output'
 import { summarizeBotGroupOutput } from './bot-group-output-summary'
 import { humanizeBotFileSizeMessages } from './bot-readable-file-sizes'
 import { readBotGroupCompactions } from './bot-group-compaction'
-import { extractBotOutputFiles } from './bot-output-files'
+import { extractBotOutputFiles, resolveBotOutputFilesWithToolPaths } from './bot-output-files'
 import { BotGroupOutputFiles } from './BotGroupOutputFiles'
 const noItems: never[] = []
 
@@ -287,7 +287,11 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
   const canCollapseOutput = rows.length > 0
   const compactions = useMemo(() => readBotGroupCompactions(messages), [messages])
   const outputFiles = useMemo(
-    () => extractBotOutputFiles(messages, turn.reply ?? turn.answer ?? ''),
+    () =>
+      resolveBotOutputFilesWithToolPaths(
+        extractBotOutputFiles(messages, turn.reply ?? turn.answer ?? ''),
+        messages
+      ),
     [messages, turn.reply, turn.answer]
   )
   const outputSummary = useMemo(
