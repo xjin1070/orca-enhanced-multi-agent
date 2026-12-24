@@ -4,6 +4,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import type { Bot as BotRecord } from '../../../../shared/bot-types'
@@ -18,6 +21,7 @@ import {
   useBotGroupWorkflow,
   type BotGroupWorkflowMode
 } from './bot-group-workflow'
+import { BotAvatar } from './BotAvatar'
 
 /** Header selector for the experimental collaboration convention of this group. */
 export function BotGroupWorkflowControl({
@@ -31,6 +35,7 @@ export function BotGroupWorkflowControl({
   const mode = workflow?.config.mode ?? 'discuss'
   const leadId = workflow?.config.leadBotId ?? null
   const localMembers = members.filter((member) => member.hostId === group.hostId)
+  const leadMember = localMembers.find((member) => member.id === leadId)
   const selectMode = (next: BotGroupWorkflowMode): void => {
     const lead = leadId && localMembers.some((member) => member.id === leadId) ? leadId : null
     setBotGroupWorkflowMode(
@@ -113,40 +118,47 @@ export function BotGroupWorkflowControl({
         </button>
       ) : null}
       {mode === 'lead' || mode === 'strict' ? (
-        <label
-          className="flex shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[11px] leading-4 text-amber-700 dark:text-amber-300"
-          data-bot-workflow-lead={leadId ?? ''}
-        >
-          <span className="text-[10px] font-medium">
-            {mode === 'lead' ? '主 Agent' : '执行 Agent'}
-          </span>
-          <select
-            aria-label={mode === 'lead' ? '选择主 Agent' : '选择严格省流执行 Agent'}
-            value={leadId ?? ''}
-            onChange={(event) => setBotGroupLeadAgent(group.id, event.target.value || null)}
-            className="max-w-28 bg-transparent text-[11px] font-semibold outline-none [color-scheme:dark]"
-          >
-            {leadId === null ? (
-              <option
-                value=""
-                className="bg-zinc-900 text-zinc-100"
-                style={{ backgroundColor: '#18181b', color: '#f4f4f5' }}
-              >
-                请选择
-              </option>
-            ) : null}
-            {localMembers.map((member) => (
-              <option
-                key={member.id}
-                value={member.id}
-                className="bg-zinc-900 text-zinc-100"
-                style={{ backgroundColor: '#18181b', color: '#f4f4f5' }}
-              >
-                {member.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={mode === 'lead' ? '选择主 Agent' : '选择严格省流执行 Agent'}
+              title="点击切换负责人"
+              data-bot-workflow-lead={leadId ?? ''}
+              className="flex max-w-40 shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[11px] leading-4 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300"
+            >
+              <span className="shrink-0 text-[10px] font-medium">
+                {mode === 'lead' ? '主 Agent' : '执行 Agent'}
+              </span>
+              <span className="min-w-0 truncate font-semibold">{leadMember?.name ?? '请选择'}</span>
+              <ChevronDown aria-hidden className="size-3 shrink-0" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuLabel>
+              {mode === 'lead' ? '选择主 Agent' : '选择执行 Agent'}
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuRadioGroup
+              value={leadId ?? ''}
+              onValueChange={(value) => setBotGroupLeadAgent(group.id, value || null)}
+            >
+              {localMembers.map((member) => (
+                <DropdownMenuRadioItem
+                  key={member.id}
+                  value={member.id}
+                  textValue={member.name}
+                  indicator="check"
+                >
+                  <BotAvatar bot={member} className="size-5 shrink-0" />
+                  <span className="truncate" title={member.name}>
+                    {member.name}
+                  </span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
       ) : null}
     </div>
   )
