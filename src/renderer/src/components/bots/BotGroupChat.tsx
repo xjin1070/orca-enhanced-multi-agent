@@ -35,6 +35,8 @@ import { NativeChatDock, NativeChatDockTranscript } from '../native-chat/pane/do
 import { useNativeChatSurface } from '../native-chat/use-native-chat-surface'
 import { BotGroupChatHeader } from './BotGroupChatHeader'
 import { BotGroupOnboardingTour } from './BotGroupOnboardingTour'
+import { BotGroupWorkflowActionBar } from './BotGroupWorkflowActionBar'
+import { reconcileBotGroupWorkflow } from './bot-group-workflow'
 import { filterBotGroupOutputs } from './bot-group-output-filter'
 import { NativeChatSurface, NativeChatSurfaceFindBar } from '../native-chat/NativeChatSurface'
 import { useBotGroupLinkContextFor, type BotGroupRoomLinks } from './use-bot-group-room-links'
@@ -119,6 +121,18 @@ export function BotGroupChat({
   const composerRef = useRef<NativeChatComposerHandle>(null)
   const working =
     group?.members.some((member) => sessions.get(member.sessionId)?.isWorking) ?? false
+  useEffect(() => {
+    if (!group) return
+    reconcileBotGroupWorkflow(
+      group.id,
+      new Map(
+        group.members.map((member) => [
+          member.botId,
+          sessions.get(member.sessionId)?.isWorking ?? false
+        ])
+      )
+    )
+  }, [group, sessions])
   const [rows] = useState(() => new BotGroupTranscriptRows())
   const [outputFilterBotId, setOutputFilterBotId] = useState<string | null>(null)
   useEffect(() => {
@@ -390,6 +404,13 @@ export function BotGroupChat({
               post={post}
               isPosting={pendingPost !== null}
               onError={setError}
+            />
+          ) : null}
+          {group ? (
+            <BotGroupWorkflowActionBar
+              group={group}
+              members={localBots ?? []}
+              onSubmit={() => composerRef.current?.submit?.()}
             />
           ) : null}
           <GroupComposer

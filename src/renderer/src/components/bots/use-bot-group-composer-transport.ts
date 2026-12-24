@@ -28,6 +28,11 @@ import type { BotGroupSession } from './BotGroupSessionReader'
 import { useBotHostLabel } from './use-bot-host-label'
 import { useBotGroupCommands } from './use-bot-group-commands'
 import {
+  recordBotGroupWorkflowDispatch,
+  useBotGroupWorkflow,
+  workflowOutgoingText
+} from './bot-group-workflow'
+import {
   type BotGroupPendingPost,
   type PendingUploadControl,
   settlePendingDecision
@@ -53,6 +58,7 @@ export function useBotGroupComposerTransport(props: {
 }) {
   const { roomId, threadId, group, bots, chosen, onSent, onError, onSubmitted } = props
   const t = useTranslate()
+  const workflow = useBotGroupWorkflow(group?.id)
   const followUps = useAppStoreKey('settings', (settings) =>
     settings ? (settings.botFollowUps ?? 'steer') : undefined
   )
@@ -111,6 +117,9 @@ export function useBotGroupComposerTransport(props: {
     images: readonly string[]
   ): Promise<BotGroupMessage | null> => {
     try {
+      const names = Object.fromEntries(bots.map((bot) => [bot.id, bot.name]))
+      const config = workflow?.config ?? { mode: 'discuss' as const, leadBotId: null }
+      const outgoingText = workflowOutgoingText(config, names, text)
       const { message } = await callBotRpc<{ message: BotGroupMessage }>(
         sendGroup,
         'bots.groups.send',
@@ -120,9 +129,15 @@ export function useBotGroupComposerTransport(props: {
           revision: sendGroup.revision,
           messageId,
           followUps,
-          text,
+          text: outgoingText,
           ...(images.length > 0 ? { images } : {})
         }
+      )
+      recordBotGroupWorkflowDispatch(
+        sendGroup.id,
+        config,
+        sendGroup.members.map((member) => member.botId),
+        text
       )
       onSent(message)
       onError(null)

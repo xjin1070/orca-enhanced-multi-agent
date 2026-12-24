@@ -5,6 +5,7 @@ import { botGroupFaces } from '../../../../shared/bots/bot-group-face-layout'
 import { BotAvatar } from './BotAvatar'
 import { BotGroupFaces } from './BotGroupFaces'
 import { BotGroupTraceModeControl } from './BotGroupTraceModeControl'
+import { BotGroupWorkflowControl } from './BotGroupWorkflowControl'
 import { useBotGroupMembers } from './use-bot-group-members'
 
 export function BotGroupChatHeader({
@@ -44,11 +45,13 @@ export function BotGroupChatHeader({
       {members.length > 0 ? (
         <div
           role="toolbar"
-          aria-label="筛选 Bot 输出"
+          aria-label="协作模式与 Bot 输出筛选"
           data-bot-group-output-filter=""
           data-bot-tour="output-filter"
           className="flex min-w-0 items-center gap-1 overflow-x-auto pb-0.5"
         >
+          <BotGroupWorkflowControl group={group} members={members} />
+          <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border/80" />
           <span className="shrink-0 pl-1 pr-0.5 text-[10px] text-muted-foreground">只看</span>
           <button
             type="button"

@@ -1,0 +1,112 @@
+import { ChevronDown } from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
+import type { Bot as BotRecord } from '../../../../shared/bot-types'
+import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-group'
+import {
+  BOT_GROUP_WORKFLOW_LABELS,
+  BOT_GROUP_WORKFLOW_MODES,
+  setBotGroupLeadAgent,
+  setBotGroupWorkflowMode,
+  useBotGroupWorkflow,
+  type BotGroupWorkflowMode
+} from './bot-group-workflow'
+
+/** Header selector for the experimental collaboration convention of this group. */
+export function BotGroupWorkflowControl({
+  group,
+  members
+}: {
+  group: BotGroupRecord
+  members: readonly BotRecord[]
+}): React.JSX.Element {
+  const workflow = useBotGroupWorkflow(group.id)
+  const mode = workflow?.config.mode ?? 'discuss'
+  const leadId = workflow?.config.leadBotId ?? null
+  const localMembers = members.filter((member) => member.hostId === group.hostId)
+  const selectMode = (next: BotGroupWorkflowMode): void => {
+    const lead = leadId && localMembers.some((member) => member.id === leadId) ? leadId : null
+    setBotGroupWorkflowMode(
+      group.id,
+      next,
+      next === 'lead' ? (lead ?? localMembers[0]?.id ?? null) : null
+    )
+  }
+  return (
+    <div
+      className="flex shrink-0 items-center gap-1"
+      data-bot-workflow-control=""
+      data-bot-workflow-mode={mode}
+    >
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            data-bot-tour="workflow-mode"
+            aria-label={`运行模式：${BOT_GROUP_WORKFLOW_LABELS[mode]}`}
+            title="选择 Agent 协作的运行模式"
+            className="flex shrink-0 items-center gap-1 rounded-full border border-border/80 bg-background/80 px-2 py-0.5 text-[11px] leading-4 text-foreground hover:bg-foreground/5"
+          >
+            <span className="text-muted-foreground">运行模式</span>
+            <span className="font-medium text-foreground">{BOT_GROUP_WORKFLOW_LABELS[mode]}</span>
+            <ChevronDown aria-hidden className="size-3 text-muted-foreground" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-64">
+          <DropdownMenuLabel>选择协作方式</DropdownMenuLabel>
+          {BOT_GROUP_WORKFLOW_MODES.map((option) => (
+            <DropdownMenuItem
+              key={option}
+              onSelect={() => selectMode(option)}
+              className="flex items-start gap-2"
+            >
+              <span
+                aria-hidden
+                className={`mt-1 size-1.5 shrink-0 rounded-full ${option === mode ? 'bg-amber-500' : 'bg-muted-foreground/30'}`}
+              />
+              <span className="flex flex-col gap-0.5">
+                <span className="text-xs font-medium">{BOT_GROUP_WORKFLOW_LABELS[option]}</span>
+                <span className="text-[10px] text-muted-foreground">
+                  {WORKFLOW_DESCRIPTIONS[option]}
+                </span>
+              </span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {mode === 'lead' ? (
+        <label
+          className="flex shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[11px] leading-4 text-amber-700 dark:text-amber-300"
+          data-bot-workflow-lead={leadId ?? ''}
+        >
+          <span className="text-[10px] font-medium">主 Agent</span>
+          <select
+            aria-label="选择主 Agent"
+            value={leadId ?? ''}
+            onChange={(event) => setBotGroupLeadAgent(group.id, event.target.value || null)}
+            className="max-w-28 bg-transparent text-[11px] font-semibold outline-none"
+          >
+            {leadId === null ? <option value="">请选择</option> : null}
+            {localMembers.map((member) => (
+              <option key={member.id} value={member.id}>
+                {member.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+    </div>
+  )
+}
+
+const WORKFLOW_DESCRIPTIONS: Record<BotGroupWorkflowMode, string> = {
+  discuss: '保持现有群聊回复方式',
+  lead: '由选定的主 Agent 拆解、分配并汇总',
+  claim: '成员先声明并认领任务，再分工执行',
+  arena: '所有成员独立完成同一任务供比较'
+}
