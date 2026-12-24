@@ -134,6 +134,29 @@ describe('member session snapshot', () => {
     expect(noReport.context).toBeNull()
     expect(noReport.context?.autoCompactAtTokens).toBeUndefined()
     expect(noReport.canReset).toBe(false)
+    const unknownContext = selectStructuredAgentContextUsage([], {
+      used: {
+        kind: 'report',
+        model: 'unknown',
+        usedTokens: 10,
+        windowTokens: 100,
+        percentage: 10,
+        categories: [],
+        capturedAt: 1
+      }
+    })
+    expect(
+      buildBotGroupMemberSessionSnapshot({
+        sessionId: 's3',
+        agent: 'codex',
+        status: 'ready',
+        isWorking: false,
+        optionSnapshot: [],
+        contextUsage: unknownContext,
+        messages: [],
+        busy: false
+      }).context?.reportedModel
+    ).toBeUndefined()
   })
 })
 

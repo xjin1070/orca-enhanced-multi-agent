@@ -60,6 +60,10 @@ export function buildBotGroupMemberSessionSnapshot(input: {
   busy: boolean
 }): BotGroupMemberSessionSnapshot {
   const usage = input.contextUsage
+  const reportedContextModel =
+    usage?.reportedModel && usage.reportedModel.trim().toLowerCase() !== 'unknown'
+      ? usage.reportedModel
+      : undefined
   const compactions = readBotGroupCompactions(input.messages)
   const latest = compactions.at(-1)
   return {
@@ -74,7 +78,7 @@ export function buildBotGroupMemberSessionSnapshot(input: {
           windowTokens: usage.windowTokens,
           percentage: usage.percentage,
           estimated: usage.estimated,
-          ...(usage.reportedModel ? { reportedModel: usage.reportedModel } : {}),
+          ...(reportedContextModel ? { reportedModel: reportedContextModel } : {}),
           ...(usage.autoCompactAtTokens !== undefined
             ? { autoCompactAtTokens: usage.autoCompactAtTokens }
             : {})
