@@ -30,7 +30,6 @@ type BotGroupFileContext = BotGroupFileContexts extends ReadonlyMap<string, infe
 
 export function BotGroupMessageList({
   messages,
-  group,
   hostId,
   groupId,
   threadId,
@@ -53,7 +52,6 @@ export function BotGroupMessageList({
   unaskedOwnerIds
 }: {
   messages: readonly TimelineMessage[]
-  group?: BotGroup
   hostId: BotGroup['hostId']
   groupId: string
   threadId: string | undefined
@@ -267,7 +265,6 @@ export function BotGroupMessageList({
                 {message.turns.map((turn) => (
                   <BotGroupTurn
                     key={turn.operationId}
-                    group={group}
                     hostId={hostId}
                     groupId={groupId}
                     threadId={threadId}

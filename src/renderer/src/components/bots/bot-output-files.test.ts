@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { NativeChatBlock } from '../../../../shared/native-chat/native-chat-types'
-import { extractBotOutputFileHints, extractBotOutputFiles } from './bot-output-files'
+import { extractBotOutputFiles } from './bot-output-files'
 
 const text = (value: string): NativeChatBlock => ({ type: 'text', text: value }) as NativeChatBlock
 
@@ -54,32 +54,5 @@ describe('extractBotOutputFiles', () => {
       }
     ])
     expect(files.map((file) => file.name)).toEqual(['论文.pdf'])
-  })
-
-  it('collects path-bearing tool inputs/results and user hints for cwd resolution, never reasoning', () => {
-    const hints = extractBotOutputFileHints([
-      { role: 'reasoning', blocks: [text('private D:\\secret\\plan.pdf')] },
-      {
-        role: 'assistant',
-        blocks: [
-          {
-            type: 'tool-call',
-            name: 'Bash',
-            input: { command: 'cd "D:\\work\\交付" && npm run build' }
-          } as NativeChatBlock,
-          {
-            type: 'tool-result',
-            output: 'artifact written to D:\\work\\交付\\dist\\app.exe',
-            isError: false
-          } as NativeChatBlock,
-          text('成品 app.exe')
-        ]
-      },
-      { role: 'user', blocks: [text('项目在 E:\\Projects\\Demo')] }
-    ])
-    expect(hints).toContain('cd "D:\\work\\交付" && npm run build')
-    expect(hints).toContain('artifact written to D:\\work\\交付\\dist\\app.exe')
-    expect(hints).toContain('项目在 E:\\Projects\\Demo')
-    expect(hints.join('\n')).not.toContain('secret')
   })
 })

@@ -169,21 +169,6 @@ export const BotGroupTaskStop = lazyZodSchema(() =>
   TaskId.extend({ expectedRevision: z.number().int().positive() })
 )
 
-export type BotOutputFileResolution = {
-  requested: string
-  resolvedPath: string | null
-  exists: boolean
-  isFile: boolean
-  size: number | null
-}
-export const BotOutputFilesVerify = lazyZodSchema(() =>
-  z.object({
-    groupId: z.string().min(1),
-    candidates: z.array(z.string().min(1).max(4096)).max(100),
-    baseDirectories: z.array(z.string().min(1).max(4096)).max(100),
-    hints: z.array(z.string().min(1).max(6000)).max(300)
-  })
-)
 export const BotPublicCardSave = lazyZodSchema(() =>
   z.object({
     botId: z.string().min(1),
