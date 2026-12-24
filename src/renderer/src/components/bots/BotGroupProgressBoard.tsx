@@ -219,6 +219,9 @@ function MemberStopControl({
   )
 }
 
+// A pointer that dismisses one card's model popover must not also activate that card's click-to-toggle.
+let lastModelPickerDismissedAt = 0
+
 function MemberModelPicker({
   session
 }: {
@@ -264,10 +267,14 @@ function MemberModelPicker({
     >
       <span>模型</span>
       <Popover
+        modal
         open={open}
         onOpenChange={(next) => {
           setOpen(next)
-          if (!next) setQuery('')
+          if (!next) {
+            lastModelPickerDismissedAt = Date.now()
+            setQuery('')
+          }
         }}
       >
         <PopoverTrigger asChild>
@@ -325,7 +332,14 @@ function MemberModelPicker({
                     setPendingModel(choice.value)
                     void setBotGroupMemberModel(session.sessionId, choice.value).then((outcome) => {
                       setPendingModel(null)
-                      if (!outcome.accepted) setResult(outcome.error ?? '切换模型失败')
+                      if (outcome.accepted) {
+                        // A model pick is a complete action: dismiss the menu instead of leaving it over the cards.
+                        lastModelPickerDismissedAt = Date.now()
+                        setOpen(false)
+                        setQuery('')
+                      } else {
+                        setResult(outcome.error ?? '切换模型失败')
+                      }
                     })
                   }}
                   className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-popover-foreground transition-colors hover:bg-foreground/10 disabled:opacity-60"
@@ -644,6 +658,7 @@ function ProgressCard({
       tabIndex={0}
       title="点击卡片区域切换详细与原设置"
       onClick={(event) => {
+        if (Date.now() - lastModelPickerDismissedAt < 300) return
         if (
           (event.target as Element).closest(
             'button,a,input,select,textarea,label,[data-bot-progress-interactive]'
