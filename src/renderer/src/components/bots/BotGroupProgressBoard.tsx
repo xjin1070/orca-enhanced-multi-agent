@@ -395,7 +395,8 @@ function MemberModelPicker({
                   })
                 }}
                 ariaLabel="思考强度"
-                labelSizers={[]}
+                // Reserve the widest provider label so the track never shifts as effort changes.
+                labelSizers={efforts.map((choice) => choice.label)}
                 emptyReason="无可用思考档位"
                 disabled={session.canSetEffort === false || pendingEffort !== null}
               />
