@@ -136,11 +136,12 @@ describe('useBotGroupComposerTransport staged remote uploads', () => {
     callBotRpcMock.mockImplementation(
       async (
         _group: BotGroup,
-        _method: string,
+        method: string,
         params: { messageId: string; text: string; images?: string[] }
-      ) => ({
-        message: makeServerMessage(params.messageId, params.text, params.images ?? [])
-      })
+      ) =>
+        method === 'bots.groups.collaboration.read'
+          ? { announcement: null, reads: [] }
+          : { message: makeServerMessage(params.messageId, params.text, params.images ?? []) }
     )
 
     const { result } = renderHook(() =>
@@ -185,7 +186,9 @@ describe('useBotGroupComposerTransport staged remote uploads', () => {
     })
 
     expect(await sendPromise).toBe(true)
-    expect(callBotRpcMock).toHaveBeenCalledTimes(1)
+    expect(
+      callBotRpcMock.mock.calls.filter((call: unknown[]) => call[1] === 'bots.groups.send')
+    ).toHaveLength(1)
     expect(callBotRpcMock).toHaveBeenCalledWith(
       remoteGroup,
       'bots.groups.send',
@@ -222,11 +225,12 @@ describe('useBotGroupComposerTransport staged remote uploads', () => {
     callBotRpcMock.mockImplementation(
       async (
         _group: BotGroup,
-        _method: string,
+        method: string,
         params: { messageId: string; text: string; images?: string[] }
-      ) => ({
-        message: makeServerMessage(params.messageId, params.text, params.images ?? [])
-      })
+      ) =>
+        method === 'bots.groups.collaboration.read'
+          ? { announcement: null, reads: [] }
+          : { message: makeServerMessage(params.messageId, params.text, params.images ?? []) }
     )
 
     const { result } = renderHook(() =>
@@ -266,8 +270,11 @@ describe('useBotGroupComposerTransport staged remote uploads', () => {
 
     expect(await firstSend).toBe(true)
     expect(prepareAttachments).toHaveBeenCalledTimes(2)
-    expect(callBotRpcMock).toHaveBeenCalledTimes(1)
-    expect(callBotRpcMock.mock.calls[0]![2]).toMatchObject({
+    const sendCalls = callBotRpcMock.mock.calls.filter(
+      (call: unknown[]) => call[1] === 'bots.groups.send'
+    )
+    expect(sendCalls).toHaveLength(1)
+    expect(sendCalls[0]![2]).toMatchObject({
       groupId: remoteGroup.id,
       threadId: 'thread-1',
       revision: 3,
@@ -452,6 +459,7 @@ describe('useBotGroupComposerTransport staged remote uploads', () => {
     expect(onError).not.toHaveBeenCalled()
 
     // Case 2: Host refusal (e.g. groupChangedBeforeSend) keeps its real error intact
+    callBotRpcMock.mockResolvedValueOnce({ announcement: null, reads: [] })
     callBotRpcMock.mockRejectedValueOnce(new Error('groupChangedBeforeSend'))
     const preparedUpload = vi.fn(async () => ({
       text: 'stale revision post',

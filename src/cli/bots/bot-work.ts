@@ -1,6 +1,10 @@
 import { formatBotWorkList, type BotWorkListResult } from '../../shared/bots/bot-work-list'
 import type { CommandHandler } from '../dispatch/dispatch'
-import { getPresentStringFlag } from '../arguments/flags'
+import {
+  getOptionalNonNegativeIntegerFlag,
+  getOptionalStringFlag,
+  getPresentStringFlag
+} from '../arguments/flags'
 import type { RuntimeClient } from '../runtime/client'
 import { WORKTREE_PS_SINCE_READ_LIMIT } from '../workspaces/worktree-ps-recent'
 import { readWorktreePsAcrossServers } from '../workspaces/worktree-ps-fleet'
@@ -40,6 +44,79 @@ export const BOT_WORK_HANDLERS: Record<string, CommandHandler> = {
     const workspaces = await workspacesUnder(client, result.result.botName)
     printResult({ ...result, result: { ...result.result, workspaces } }, json, (value) =>
       formatBotWorkList(value, Date.now())
+    )
+  },
+  'bot tasks': async ({ client, json }) => {
+    const result = await callBots<{
+      botName: string
+      groupId: string
+      tasks: {
+        id: string
+        revision: number
+        title: string
+        status: string
+        progress: number
+        description: string
+      }[]
+    }>(client, 'bots.tasks.list', callerChat())
+    printResult(result, json, (value) =>
+      [
+        `本群任务池 · ${value.botName} · ${value.tasks.length} 项`,
+        ...value.tasks.map(
+          (task) =>
+            `${task.id}  r${task.revision}  [${task.status}] ${task.progress}%  ${task.title}`
+        )
+      ].join('\n')
+    )
+  },
+  'bot announcement ack': async ({ client, json, flags }) => {
+    const version = Number(getPresentStringFlag(flags, 'version'))
+    if (!Number.isInteger(version) || version < 1)
+      throw new Error('Pass --version from the delivered group announcement.')
+    const result = await callBots<{ acknowledged: boolean; version: number }>(
+      client,
+      'bots.announcements.ack',
+      { ...callerChat(), version }
+    )
+    printResult(result, json, (value) => `Acknowledged group announcement v${value.version}`)
+  },
+  'bot task claim': async ({ client, json, flags }) => {
+    const taskId = getPresentStringFlag(flags, 'task')
+    const revision = getOptionalStringFlag(flags, 'revision')
+    if (!revision) throw new Error('Pass --revision from `orca bot tasks`.')
+    const result = await callBots<{
+      snapshot: { tasks: { id: string; title: string; status: string }[] }
+    }>(client, 'bots.tasks.claim', { ...callerChat(), taskId, expectedRevision: Number(revision) })
+    const task = result.result.snapshot.tasks.find((value) => value.id === taskId)
+    printResult(
+      result,
+      json,
+      () => `Claimed ${task?.title ?? taskId} (${task?.status ?? 'claimed'})`
+    )
+  },
+  'bot task update': async ({ client, json, flags }) => {
+    const taskId = getPresentStringFlag(flags, 'task')
+    const revision = getOptionalStringFlag(flags, 'revision')
+    const status = getOptionalStringFlag(flags, 'status')
+    const progress = getOptionalNonNegativeIntegerFlag(flags, 'progress')
+    if (!revision) throw new Error('Pass --revision from `orca bot tasks`.')
+    if (!status && progress === undefined)
+      throw new Error('Pass --status in_progress|blocked|review and/or --progress 0..100.')
+    if (status && !['in_progress', 'blocked', 'review'].includes(status))
+      throw new Error('Bot task status accepts in_progress, blocked or review.')
+    const result = await callBots<{
+      snapshot: { tasks: { id: string; title: string; status: string }[] }
+    }>(client, 'bots.tasks.update', {
+      ...callerChat(),
+      taskId,
+      expectedRevision: Number(revision),
+      patch: { ...(status ? { status } : {}), ...(progress !== undefined ? { progress } : {}) }
+    })
+    const task = result.result.snapshot.tasks.find((value) => value.id === taskId)
+    printResult(
+      result,
+      json,
+      () => `Updated ${task?.title ?? taskId} (${task?.status ?? 'updated'})`
     )
   },
   'bot work forget': async ({ client, json }) => {

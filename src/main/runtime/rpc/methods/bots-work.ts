@@ -3,6 +3,19 @@ import type { BotWorkListResult } from '../../../../shared/bots/bot-work-list'
 import type { Bot } from '../../../../shared/bot-types'
 import { BotWorkForget, BotWorkList } from '../../../../shared/rpc-contract/bots-work-params'
 import { botOfSession } from '../../../bots/bot-session-tabs'
+import { runtimeBotGroups } from '../../../bots/bot-group-runtime'
+import {
+  BotGroupBotAnnouncementAck,
+  BotGroupBotTaskList,
+  BotGroupBotTaskClaim,
+  BotGroupBotTaskUpdate
+} from '../../../../shared/bots/bot-group-collaboration'
+import {
+  acknowledgeAnnouncement,
+  atomicClaimTask,
+  readCollaboration,
+  updateTask
+} from './bot-group-collaboration'
 import { defineMethod, InvalidArgumentError, type RpcContext } from '../core'
 
 /** A session id names a chat only on its own host, so a paired client's claim names none. */
@@ -49,6 +62,114 @@ export const BOT_WORK_METHODS = [
       context.runtime.bots.assertEnabled()
       const caller = callerOf(params.callerSessionId, context)
       return { forgotten: caller ? await context.runtime.botWork.forget(caller) : false }
+    }
+  }),
+  defineMethod({
+    name: 'bots.tasks.list',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupBotTaskList,
+    handler: async (params, context) => {
+      const caller = callerOf(params.callerSessionId, context)
+      if (!caller)
+        throw new InvalidArgumentError(
+          'Task pool commands must run from a collaboration group member session.'
+        )
+      const bot = botOf(params, context)
+      const room = runtimeBotGroups(context.runtime).store.memberOf(caller)
+      if (!room || room.member.botId !== bot.id)
+        throw new InvalidArgumentError('This session is not a member of that Bot group.')
+      const snapshot = readCollaboration(context.runtime, room.group.id)
+      return { groupId: room.group.id, botId: bot.id, botName: bot.name, tasks: snapshot.tasks }
+    }
+  }),
+  defineMethod({
+    name: 'bots.tasks.claim',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupBotTaskClaim,
+    handler: async (params, context) => {
+      const caller = callerOf(params.callerSessionId, context)
+      if (!caller)
+        throw new InvalidArgumentError(
+          'Task pool commands must run from a collaboration group member session.'
+        )
+      const bot = botOf({ callerSessionId: params.callerSessionId }, context)
+      const room = runtimeBotGroups(context.runtime).store.memberOf(caller)
+      if (!room || room.member.botId !== bot.id)
+        throw new InvalidArgumentError('This session is not a member of that Bot group.')
+      return {
+        snapshot: atomicClaimTask(
+          context.runtime,
+          room.group.id,
+          bot.id,
+          params.taskId,
+          params.expectedRevision
+        )
+      }
+    }
+  }),
+  defineMethod({
+    name: 'bots.tasks.update',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupBotTaskUpdate,
+    handler: async (params, context) => {
+      const caller = callerOf(params.callerSessionId, context)
+      if (!caller)
+        throw new InvalidArgumentError(
+          'Task pool commands must run from a collaboration group member session.'
+        )
+      const bot = botOf({ callerSessionId: params.callerSessionId }, context)
+      const room = runtimeBotGroups(context.runtime).store.memberOf(caller)
+      if (!room || room.member.botId !== bot.id)
+        throw new InvalidArgumentError('This session is not a member of that Bot group.')
+      const before = readCollaboration(context.runtime, room.group.id)
+      const task = before.tasks.find((value) => value.id === params.taskId)
+      if (!task || task.assigneeBotId !== bot.id)
+        throw new InvalidArgumentError(
+          'A Bot may update only tasks assigned to itself in its own group.'
+        )
+      const allowed = new Set(['status', 'progress'])
+      if (Object.keys(params.patch).some((key) => !allowed.has(key)))
+        throw new InvalidArgumentError(
+          'Bots may update only their task status and progress; owners edit assignment and description.'
+        )
+      if (params.patch.status === 'done')
+        throw new InvalidArgumentError(
+          'Bots submit completed work as review; only the owner can accept it.'
+        )
+      return {
+        snapshot: updateTask(context.runtime, {
+          groupId: room.group.id,
+          taskId: params.taskId,
+          expectedRevision: params.expectedRevision,
+          patch: params.patch
+        })
+      }
+    }
+  }),
+  defineMethod({
+    name: 'bots.announcements.ack',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupBotAnnouncementAck,
+    handler: async (params, context) => {
+      const caller = callerOf(params.callerSessionId, context)
+      if (!caller)
+        throw new InvalidArgumentError(
+          'Announcement acknowledgement must run from a collaboration group member session.'
+        )
+      const bot = botOf({ callerSessionId: params.callerSessionId }, context)
+      const room = runtimeBotGroups(context.runtime).store.memberOf(caller)
+      if (!room || room.member.botId !== bot.id)
+        throw new InvalidArgumentError('This session is not a member of that Bot group.')
+      const read = acknowledgeAnnouncement(context.runtime, {
+        groupId: room.group.id,
+        botId: bot.id,
+        version: params.version
+      })
+      return { acknowledged: true, version: read.version }
     }
   })
 ]

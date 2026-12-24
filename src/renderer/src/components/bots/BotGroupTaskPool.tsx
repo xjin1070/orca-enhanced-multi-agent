@@ -328,7 +328,7 @@ export function BotGroupTaskPool({
         <div className="flex items-center gap-2 border-b border-border/70 px-3 py-2">
           <ListTodo className="size-4 text-amber-500" />
           <span className="text-sm font-semibold">本群任务池</span>
-          <span className="text-[10px] text-muted-foreground">每 1.5 秒与后端同步</span>
+          <span className="text-[10px] text-muted-foreground">后端实时同步</span>
           <button
             type="button"
             aria-label="刷新任务池"

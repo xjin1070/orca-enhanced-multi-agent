@@ -17,8 +17,38 @@ const EMPTY: BotGroupCollaborationSnapshot = {
 const states = new Map<string, BotGroupCollaborationSnapshot>()
 const errors = new Map<string, string>()
 const listeners = new Set<() => void>()
-const timers = new Map<string, ReturnType<typeof setInterval>>()
-let activeGroups = new Map<string, BotGroup>()
+type Watcher = { refs: number; generation: number }
+const watchers = new Map<string, Watcher>()
+let nextGeneration = 0
+const activeGroups = new Map<string, BotGroup>()
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+async function watchCollaboration(groupId: string, generation: number): Promise<void> {
+  while (watchers.get(groupId)?.generation === generation) {
+    const group = activeGroups.get(groupId)
+    if (!group) return
+    try {
+      const since = states.get(groupId)?.updatedAt ?? 0
+      const snapshot = await callBotRpc<BotGroupCollaborationSnapshot>(
+        group,
+        'bots.groups.collaboration.wait',
+        { groupId, since, timeoutMs: 10000 }
+      )
+      if (watchers.get(groupId)?.generation !== generation) return
+      const current = states.get(groupId)
+      if (
+        !current ||
+        current.updatedAt !== snapshot.updatedAt ||
+        current.groupId !== snapshot.groupId
+      )
+        setSnapshot(snapshot)
+    } catch (error) {
+      if (watchers.get(groupId)?.generation !== generation) return
+      setError(groupId, error)
+      await wait(1200)
+    }
+  }
+}
 
 function emit(): void {
   for (const listener of listeners) listener()
@@ -134,18 +164,23 @@ export function useBotGroupCollaboration(group: BotGroup | undefined): {
   useEffect(() => {
     if (!group || !groupId) return
     activeGroups.set(groupId, group)
-    void refreshBotGroupCollaboration(groupId)
-    if (!timers.has(groupId))
-      timers.set(
-        groupId,
-        setInterval(() => void refreshBotGroupCollaboration(groupId), 1500)
-      )
+    const existing = watchers.get(groupId)
+    if (existing) existing.refs += 1
+    else {
+      const generation = ++nextGeneration
+      watchers.set(groupId, { refs: 1, generation })
+      void refreshBotGroupCollaboration(groupId).then(() => {
+        if (watchers.get(groupId)?.generation === generation)
+          void watchCollaboration(groupId, generation)
+      })
+    }
     return () => {
-      activeGroups.delete(groupId)
-      const timer = timers.get(groupId)
-      if (timer) {
-        clearInterval(timer)
-        timers.delete(groupId)
+      const watcher = watchers.get(groupId)
+      if (!watcher) return
+      watcher.refs -= 1
+      if (watcher.refs <= 0) {
+        watchers.delete(groupId)
+        activeGroups.delete(groupId)
       }
     }
   }, [group, groupId])

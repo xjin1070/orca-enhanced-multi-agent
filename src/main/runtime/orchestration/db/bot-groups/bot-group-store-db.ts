@@ -214,6 +214,9 @@ export function putBotGroup(
 }
 
 export function deleteBotGroup(this: OrchestrationDbConnection, groupId: string): void {
+  this.db.exec(
+    `CREATE TABLE IF NOT EXISTS bot_group_announcements (group_id TEXT PRIMARY KEY, version INTEGER NOT NULL, record TEXT NOT NULL, updated_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS bot_group_announcement_reads (group_id TEXT NOT NULL, bot_id TEXT NOT NULL, version INTEGER NOT NULL, acknowledged_at INTEGER NOT NULL, PRIMARY KEY (group_id, bot_id)); CREATE TABLE IF NOT EXISTS bot_group_tasks (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, ordinal INTEGER NOT NULL, revision INTEGER NOT NULL, record TEXT NOT NULL, updated_at INTEGER NOT NULL);`
+  )
   const ofGroup = 'SELECT id FROM bot_group_messages WHERE group_id = ?'
   const ops = `SELECT operation_id FROM bot_group_operations WHERE message_id IN (${ofGroup})`
   botGroupMessageDbMethods.runBotGroupTransaction.call(this, () => {
@@ -225,6 +228,9 @@ export function deleteBotGroup(this: OrchestrationDbConnection, groupId: string)
       'DELETE FROM bot_group_pending WHERE group_id = ?',
       'DELETE FROM bot_group_messages WHERE group_id = ?',
       'DELETE FROM bot_group_sidebar WHERE group_id = ?',
+      'DELETE FROM bot_group_announcement_reads WHERE group_id = ?',
+      'DELETE FROM bot_group_announcements WHERE group_id = ?',
+      'DELETE FROM bot_group_tasks WHERE group_id = ?',
       'DELETE FROM bot_groups WHERE id = ?'
     ]) {
       this.db.prepare(statement).run(groupId)

@@ -122,41 +122,61 @@ export function useBotGroupComposerTransport(props: {
       let outgoingText = workflowOutgoingText(config, names, text)
       // Announcements are persistent per-group context. Deliver the full text only once to each
       // member that has not acknowledged the current version, then record that receipt in the backend.
-      let announcementVersion = 0
       let announcementRecipients: string[] = []
-      if (config.mode !== 'discuss') {
+      {
         try {
           const snapshot = await callBotRpc<{
             announcement: {
               version: number
               title: string
               text: string
-              attachments: { name: string }[]
+              attachments: { name: string; storedPath?: string }[]
             } | null
             reads: { botId: string; version: number }[]
           }>(sendGroup, 'bots.groups.collaboration.read', { groupId: sendGroup.id })
           const announcement = snapshot.announcement
-          const candidates =
-            config.mode === 'lead' || config.mode === 'strict'
-              ? config.leadBotId
-                ? [config.leadBotId]
-                : []
-              : sendGroup.members.map((member) => member.botId)
+          const allIds = sendGroup.members.map((member) => member.botId)
+          let candidates: string[] = []
+          if (config.mode === 'lead' || config.mode === 'strict') {
+            if (config.leadBotId) candidates = [config.leadBotId]
+          } else if (config.mode === 'claim' || config.mode === 'arena') {
+            candidates = allIds
+          } else {
+            // Free discussion: deliver the announcement only to Actually addressed recipients in this draft.
+            const mentioned = Object.entries(names)
+              .filter(([, name]) => name && text.includes(`@${name}`))
+              .map(([id]) => id)
+            if (text.includes('@everyone')) candidates = allIds
+            else if (mentioned.length > 0) candidates = mentioned
+            else if (sendGroup.replyMode.kind === 'all') candidates = allIds
+            else if (sendGroup.replyMode.kind === 'bot') candidates = [sendGroup.replyMode.botId]
+          }
           announcementRecipients = announcement
             ? candidates.filter(
                 (botId) =>
+                  allIds.includes(botId) &&
                   !snapshot.reads.some(
                     (row) => row.botId === botId && row.version >= announcement.version
                   )
               )
             : []
           if (announcement && announcementRecipients.length > 0) {
-            announcementVersion = announcement.version
             const attachmentLines =
               announcement.attachments.length > 0
-                ? `\n公告附件：${announcement.attachments.map((file) => file.name).join('、')}`
+                ? `\n公告附件：${announcement.attachments.map((file) => (file.storedPath ? `${file.name}（${file.storedPath}）` : file.name)).join('、')}`
                 : ''
-            outgoingText = `〔本群公告 v${announcement.version} · 仅首次阅读〕${announcement.title}\n${announcement.text}${attachmentLines}\n〔公告结束，以下是本轮任务〕\n${outgoingText}`
+            const notice = `〔本群公告 v${announcement.version} · 仅首次阅读〕${announcement.title}\n${announcement.text}${attachmentLines}\n请阅读公告及附件，确认后运行：orca bot announcement ack --version ${announcement.version}\n〔公告结束，以下是本轮任务〕`
+            if (config.mode === 'discuss') {
+              // Prepend a mention only for recipients that still need to read it; acked members keep the original routing.
+              const mention =
+                announcementRecipients.length === allIds.length
+                  ? '@everyone '
+                  : announcementRecipients.map((botId) => `@${names[botId] ?? botId}`).join(' ') +
+                    ' '
+              outgoingText = `${mention}${notice}\n${outgoingText}`
+            } else {
+              outgoingText = `${notice}\n${outgoingText}`
+            }
           }
         } catch {
           /* announcement is auxiliary; never block the user's message on it */
@@ -175,15 +195,6 @@ export function useBotGroupComposerTransport(props: {
           ...(images.length > 0 ? { images } : {})
         }
       )
-      if (announcementVersion > 0) {
-        for (const botId of announcementRecipients) {
-          void callBotRpc(sendGroup, 'bots.groups.announcement.ack', {
-            groupId: sendGroup.id,
-            botId,
-            version: announcementVersion
-          }).catch(() => {})
-        }
-      }
       recordBotGroupWorkflowDispatch(
         sendGroup.id,
         config,

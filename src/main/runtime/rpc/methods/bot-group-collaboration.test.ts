@@ -1,7 +1,11 @@
 import { DatabaseSync } from 'node:sqlite'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   acknowledgeAnnouncement,
+  atomicClaimTask,
   createTask,
   publishAnnouncement,
   readCollaboration,
@@ -52,6 +56,32 @@ describe('persistent group collaboration', () => {
       acknowledgeAnnouncement(runtime, { groupId, botId: 'codex', version: 99 })
     ).toThrow(/版本/)
     expect(readCollaboration(runtime, 'other-group').announcement).toBeNull()
+    const root = mkdtempSync(join(tmpdir(), 'orca-announcement-'))
+    try {
+      publishAnnouncement(
+        runtime,
+        {
+          groupId,
+          expectedVersion: 1,
+          title: '附件',
+          text: '请读',
+          attachments: [
+            {
+              name: 'spec.txt',
+              mime: 'text/plain',
+              bytes: 4,
+              dataBase64: Buffer.from('spec').toString('base64')
+            }
+          ]
+        },
+        root
+      )
+      const stored = readCollaboration(runtime, groupId).announcement!.attachments[0]!
+      expect(stored.storedPath).toBeTruthy()
+      expect(readFileSync(stored.storedPath!, 'utf8')).toBe('spec')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
     db.close()
   })
   it('persists task transitions with revision checks and weighted total progress', async () => {
@@ -104,6 +134,19 @@ describe('persistent group collaboration', () => {
     })
     expect(done.tasks[0]).toMatchObject({ status: 'done', progress: 100, revision: 6 })
     expect(done.totalProgress).toBe(100)
+    db.close()
+  })
+})
+
+describe('atomic Bot claim', () => {
+  it('only one Bot can claim a pending task at the same revision', () => {
+    const { db, runtime } = memoryRuntime()
+    const created = createTask(runtime, { groupId, title: '领取测试' }).tasks[0]!
+    const claimed = atomicClaimTask(runtime, groupId, 'ds', created.id, created.revision).tasks[0]!
+    expect(claimed).toMatchObject({ status: 'claimed', assigneeBotId: 'ds', revision: 2 })
+    expect(() => atomicClaimTask(runtime, groupId, 'codex', created.id, created.revision)).toThrow(
+      /领取/
+    )
     db.close()
   })
 })

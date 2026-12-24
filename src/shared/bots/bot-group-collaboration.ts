@@ -36,6 +36,8 @@ export type BotGroupAnnouncementAttachment = {
   bytes: number
   kind: 'image' | 'archive' | 'document' | 'other'
   dataBase64: string
+  /** Absolute path of the readable announcement attachment, when persisted on the host. */
+  storedPath?: string
 }
 export type BotGroupAnnouncement = {
   groupId: string
@@ -80,6 +82,12 @@ const Attachment = lazyZodSchema(() =>
     mime: z.string().max(160),
     bytes: z.number().int().nonnegative(),
     dataBase64: z.string().max(16_000_000)
+  })
+)
+export const BotGroupCollaborationWait = lazyZodSchema(() =>
+  GroupId.extend({
+    since: z.number().int().nonnegative(),
+    timeoutMs: z.number().int().min(0).max(15000).optional()
   })
 )
 export const BotGroupCollaborationRead = lazyZodSchema(() => GroupId)
@@ -132,6 +140,23 @@ export const BotGroupTaskCreate = lazyZodSchema(() =>
 export const BotGroupTaskUpdate = lazyZodSchema(() =>
   TaskId.extend({ expectedRevision: z.number().int().positive(), patch: TaskPatch })
 )
+export const BotGroupBotTaskList = lazyZodSchema(() =>
+  z.object({ callerSessionId: z.string().min(1).optional(), botId: z.string().min(1).optional() })
+)
+export const BotGroupBotTaskClaim = lazyZodSchema(() =>
+  z.object({
+    callerSessionId: z.string().min(1).optional(),
+    taskId: z.string().min(1),
+    expectedRevision: z.number().int().positive()
+  })
+)
+export const BotGroupBotTaskUpdate = lazyZodSchema(() =>
+  BotGroupBotTaskClaim.extend({ patch: TaskPatch })
+)
 export const BotGroupTaskStop = lazyZodSchema(() =>
   TaskId.extend({ expectedRevision: z.number().int().positive() })
+)
+
+export const BotGroupBotAnnouncementAck = lazyZodSchema(() =>
+  z.object({ callerSessionId: z.string().min(1).optional(), version: z.number().int().positive() })
 )

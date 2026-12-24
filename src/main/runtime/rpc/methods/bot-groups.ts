@@ -14,15 +14,19 @@ import { discoverStoredBotGroups } from '../../../bots/bot-group-runtime-registr
 import { loadBotSubsystems } from '../../construction/bot-subsystems-slot'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import { defineMethod, type RpcContext } from '../core'
+import { join } from 'node:path'
+import { getAppEnvironment } from '../../../../shared/app-lifecycle/app-environment'
 import {
   BotGroupAnnouncementPublish,
   BotGroupAnnouncementAck,
   BotGroupCollaborationRead,
+  BotGroupCollaborationWait,
   BotGroupTaskCreate,
   BotGroupTaskUpdate,
   BotGroupTaskStop
 } from '../../../../shared/bots/bot-group-collaboration'
 import {
+  waitCollaboration,
   readCollaboration,
   publishAnnouncement,
   acknowledgeAnnouncement,
@@ -213,6 +217,24 @@ export const BOT_GROUP_METHODS = [
     }
   }),
   defineMethod({
+    name: 'bots.groups.collaboration.wait',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupCollaborationWait,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      groups.store.get(params.groupId)
+      return waitCollaboration(
+        context.runtime,
+        params.groupId,
+        params.since,
+        params.timeoutMs ?? 10000
+      )
+    }
+  }),
+  defineMethod({
     name: 'bots.groups.announcement.publish',
     permission: 'workspace',
     share: 'not-shared',
@@ -225,7 +247,11 @@ export const BOT_GROUP_METHODS = [
       return {
         snapshot: {
           ...readCollaboration(context.runtime, params.groupId),
-          announcement: publishAnnouncement(context.runtime, params)
+          announcement: publishAnnouncement(
+            context.runtime,
+            params,
+            join(getAppEnvironment().getPath('userData'), 'group-announcement-files')
+          )
         }
       }
     }

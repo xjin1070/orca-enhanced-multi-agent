@@ -21,7 +21,7 @@ import {
   BotGroupTurnRows,
   BotGroupUpdate
 } from '../bots/bot-group'
-import { BotGroupAnnouncementAck, BotGroupAnnouncementPublish, BotGroupCollaborationRead, BotGroupTaskCreate, BotGroupTaskStop, BotGroupTaskUpdate } from '../bots/bot-group-collaboration'
+import { BotGroupAnnouncementAck, BotGroupAnnouncementPublish, BotGroupBotAnnouncementAck, BotGroupBotTaskClaim, BotGroupBotTaskList, BotGroupBotTaskUpdate, BotGroupCollaborationRead, BotGroupCollaborationWait, BotGroupTaskCreate, BotGroupTaskStop, BotGroupTaskUpdate } from '../bots/bot-group-collaboration'
 import { BotOfferAnswerParams } from '../bots/bot-offer-answers'
 import {
   BotShareProvisionPhoneParams,
@@ -1569,6 +1569,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.groups.announcement.ack': BotGroupAnnouncementAck,
   'bots.groups.announcement.publish': BotGroupAnnouncementPublish,
   'bots.groups.collaboration.read': BotGroupCollaborationRead,
+  'bots.groups.collaboration.wait': BotGroupCollaborationWait,
   'bots.groups.create': BotGroupCreate,
   'bots.groups.delete': BotGroupDelete,
   'bots.groups.list': null,
@@ -1698,6 +1699,10 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.tools.update': BotToolUpdate,
   'bots.upNext.seen': BotUpNextSeen,
   'bots.upNext.unseen': null,
+  'bots.announcements.ack': BotGroupBotAnnouncementAck,
+  'bots.tasks.list': BotGroupBotTaskList,
+  'bots.tasks.claim': BotGroupBotTaskClaim,
+  'bots.tasks.update': BotGroupBotTaskUpdate,
   'bots.update': BotUpdate,
   'bots.work.forget': BotWorkForget,
   'bots.work.list': BotWorkList,

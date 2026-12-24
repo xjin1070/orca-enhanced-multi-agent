@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
 import type {
   BotGroupAnnouncement,
@@ -104,19 +106,49 @@ export function readCollaboration(
       task.weight * (task.status === 'done' ? 100 : task.status === 'canceled' ? 0 : task.progress),
     0
   )
+  const stamps = [
+    ...(db
+      .prepare('SELECT updated_at FROM bot_group_announcements WHERE group_id = ?')
+      .all(groupId) as { updated_at: number }[]),
+    ...(db
+      .prepare(
+        'SELECT acknowledged_at AS updated_at FROM bot_group_announcement_reads WHERE group_id = ?'
+      )
+      .all(groupId) as { updated_at: number }[]),
+    ...(db.prepare('SELECT updated_at FROM bot_group_tasks WHERE group_id = ?').all(groupId) as {
+      updated_at: number
+    }[])
+  ]
   return {
     groupId,
     announcement,
     reads,
     tasks,
     totalProgress: totalWeight > 0 ? Math.round(weighted / totalWeight) : 0,
-    updatedAt: Date.now()
+    updatedAt: stamps.reduce((max, row) => Math.max(max, Number(row.updated_at) || 0), 0)
   }
+}
+
+/** Server long-poll: returns as soon as this group's persisted collaboration revision changes, or at timeout. */
+export async function waitCollaboration(
+  runtime: unknown,
+  groupId: string,
+  since: number,
+  timeoutMs: number
+): Promise<BotGroupCollaborationSnapshot> {
+  const deadline = Date.now() + Math.max(0, Math.min(timeoutMs, 15000))
+  let snapshot = readCollaboration(runtime, groupId)
+  while (snapshot.updatedAt <= since && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    snapshot = readCollaboration(runtime, groupId)
+  }
+  return snapshot
 }
 
 export function publishAnnouncement(
   runtime: unknown,
-  input: BotGroupAnnouncementPublish
+  input: BotGroupAnnouncementPublish,
+  storageRoot?: string
 ): BotGroupAnnouncement {
   const db = database(runtime)
   ensureBotGroupCollaborationTables(db)
@@ -126,17 +158,27 @@ export function publishAnnouncement(
   const currentVersion = Number(currentRow?.version ?? 0)
   if (currentVersion !== input.expectedVersion)
     throw new Error('公告已被其他窗口更新，请刷新后再编辑。')
+  const version = currentVersion + 1
+  const storageDir = storageRoot
+    ? join(storageRoot, encodeURIComponent(input.groupId), `v${version}`)
+    : undefined
+  if (storageDir) mkdirSync(storageDir, { recursive: true })
   const attachments = input.attachments.map((file) => {
     const clean = file.dataBase64.replace(/^data:[^;]+;base64,/, '')
     const bytes = Buffer.from(clean, 'base64')
     if (bytes.length > 16_000_000) throw new Error(`附件 ${file.name} 超过单文件大小限制。`)
+    const id = randomUUID()
+    const safeName = file.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
+    const storedPath = storageDir ? join(storageDir, `${id}-${safeName}`) : undefined
+    if (storedPath) writeFileSync(storedPath, bytes)
     return {
-      id: randomUUID(),
+      id: id,
       name: file.name,
       mime: file.mime || 'application/octet-stream',
       bytes: bytes.length,
       kind: attachmentKind(file.name, file.mime),
-      dataBase64: bytes.toString('base64')
+      dataBase64: bytes.toString('base64'),
+      ...(storedPath ? { storedPath } : {})
     } satisfies BotGroupAnnouncementAttachment
   })
   const totalBytes = attachments.reduce((sum, file) => sum + file.bytes, 0)
@@ -277,6 +319,27 @@ export function updateTask(
     existing.revision
   )
   return readCollaboration(runtime, input.groupId)
+}
+
+/** Bot-authenticated atomic claim: pending → claimed only if the revision and status still match. */
+export function atomicClaimTask(
+  runtime: unknown,
+  groupId: string,
+  botId: string,
+  taskId: string,
+  expectedRevision: number
+): BotGroupCollaborationSnapshot {
+  const db = database(runtime)
+  ensureBotGroupCollaborationTables(db)
+  const now = Date.now()
+  const result = db
+    .prepare(
+      "UPDATE bot_group_tasks SET revision = revision + 1, updated_at = ?, record = json_set(record, '$.assigneeBotId', ?, '$.status', 'claimed', '$.updatedAt', ?, '$.revision', revision + 1) WHERE id = ? AND group_id = ? AND revision = ? AND json_extract(record, '$.status') = 'pending' AND json_extract(record, '$.assigneeBotId') IS NULL"
+    )
+    .run(now, botId, now, taskId, groupId, expectedRevision)
+  if (Number(result.changes) !== 1)
+    throw new Error('任务已被其他成员领取、状态已变化或版本过期，请刷新任务池。')
+  return readCollaboration(runtime, groupId)
 }
 
 export async function stopTask(
