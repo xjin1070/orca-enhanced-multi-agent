@@ -157,6 +157,6 @@ describe('prototype Agent Collaboration workflow modes', () => {
     setBotGroupLeadAgent('g', 'ds')
     view.rerender(<BotGroupWorkflowActionBar group={group} members={members} onSubmit={onSubmit} />)
     expect(screen.getByRole('button', { name: '严格省流发送' })).toBeTruthy()
-    expect(screen.getByText(/严格省流：仅 DS 回答/)).toBeTruthy()
+    expect(screen.getByText(/严格省流 · 仅 DS 回答/)).toBeTruthy()
   })
 })

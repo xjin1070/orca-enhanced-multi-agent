@@ -32,25 +32,33 @@ export function BotGroupWorkflowActionBar({
           : mode === 'arena'
             ? Trophy
             : Users
+  const status =
+    mode === 'discuss'
+      ? '自由讨论 · 沿用群聊回复设置'
+      : mode === 'lead' && lead
+        ? `主 Agent ${lead.name} · 成员等待统筹分配`
+        : mode === 'strict' && lead
+          ? `严格省流 · 仅 ${lead.name} 回答`
+          : mode === 'claim'
+            ? '自主认领 · 成员将在群里声明认领（实验性引导）'
+            : mode === 'arena'
+              ? '并行评比 · 所有成员独立作答（请使用独立交付目录）'
+              : '尚未选择主 Agent'
+  const activeTone = mode === 'discuss' ? 'text-muted-foreground' : 'text-amber-500'
   return (
     <div
-      className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 px-3 pb-1"
+      className="flex w-full min-w-0 items-center justify-between gap-2 px-2.5 pb-1.5"
       data-bot-workflow-action-bar=""
       data-bot-workflow-action-mode={mode}
     >
-      <span className="min-w-0 truncate text-[10px] text-muted-foreground">
-        {mode === 'discuss'
-          ? '当前为自由讨论，沿用群聊回复设置'
-          : mode === 'lead' && lead
-            ? `主 Agent：${lead.name} · 成员等待统筹分配`
-            : mode === 'strict' && lead
-              ? `严格省流：仅 ${lead.name} 回答 · 禁止主动转交与多余巡检`
-              : mode === 'claim'
-                ? '发出后成员将在群里声明认领（实验性引导）'
-                : mode === 'arena'
-                  ? '发出后所有成员独立作答（请使用独立交付目录）'
-                  : '请选择一位成员作为主 Agent'}
-      </span>
+      <div
+        data-bot-workflow-status=""
+        title={status}
+        className="flex min-w-0 items-center gap-1.5 rounded-full border border-border/60 bg-muted/25 py-1 pl-2 pr-2.5 text-[10px] leading-4 text-muted-foreground"
+      >
+        <Icon aria-hidden className={`size-3 shrink-0 ${activeTone}`} />
+        <span className="min-w-0 truncate">{status}</span>
+      </div>
       <button
         type="button"
         data-bot-workflow-send={mode}
