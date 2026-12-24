@@ -36,6 +36,26 @@ export function writeBotProgressViewModes(
   }
 }
 
+/** The mode a card actually renders: a temporary adaptive override wins over the saved base preference. */
+export function adaptiveProgressViewMode(
+  base: BotProgressViewMode,
+  override: BotProgressViewMode | undefined
+): BotProgressViewMode {
+  return override ?? base
+}
+
+/**
+ * Clicking the card body toggles between detailed and its saved base preference:
+ * detailed → collapsed, collapsed → detailed, compact → detailed → compact again.
+ */
+export function toggledAdaptiveProgressView(
+  base: BotProgressViewMode,
+  override: BotProgressViewMode | undefined
+): BotProgressViewMode | undefined {
+  if (override !== undefined) return undefined
+  return base === 'detailed' ? 'collapsed' : 'detailed'
+}
+
 export function progressViewModeFor(
   modes: Readonly<Record<string, BotProgressViewMode>>,
   cardKey: string
