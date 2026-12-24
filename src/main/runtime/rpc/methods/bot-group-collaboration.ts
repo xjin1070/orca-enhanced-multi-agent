@@ -50,6 +50,8 @@ export function ensureBotGroupCollaborationTables(db: Db): void {
       updated_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS bot_group_tasks_group ON bot_group_tasks(group_id, ordinal);
+    CREATE TABLE IF NOT EXISTS bot_public_cards (bot_id TEXT PRIMARY KEY, record TEXT NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS bot_group_card_deliveries (group_id TEXT NOT NULL, bot_id TEXT NOT NULL, cards_hash TEXT NOT NULL, delivered_at INTEGER NOT NULL, PRIMARY KEY (group_id, bot_id));
   `)
 }
 
@@ -106,6 +108,22 @@ export function readCollaboration(
       task.weight * (task.status === 'done' ? 100 : task.status === 'canceled' ? 0 : task.progress),
     0
   )
+  const cards = (
+    db.prepare('SELECT record FROM bot_public_cards ORDER BY bot_id').all() as { record: string }[]
+  )
+    .map((row) => parseJson<BotPublicCard>(row.record))
+    .filter((card): card is BotPublicCard => card !== null)
+  const cardDeliveries = (
+    db
+      .prepare(
+        'SELECT bot_id, cards_hash, delivered_at FROM bot_group_card_deliveries WHERE group_id = ?'
+      )
+      .all(groupId) as any[]
+  ).map((row) => ({
+    botId: String(row.bot_id),
+    cardsHash: String(row.cards_hash),
+    deliveredAt: Number(row.delivered_at)
+  }))
   const stamps = [
     ...(db
       .prepare('SELECT updated_at FROM bot_group_announcements WHERE group_id = ?')
@@ -117,13 +135,21 @@ export function readCollaboration(
       .all(groupId) as { updated_at: number }[]),
     ...(db.prepare('SELECT updated_at FROM bot_group_tasks WHERE group_id = ?').all(groupId) as {
       updated_at: number
-    }[])
+    }[]),
+    ...(db.prepare('SELECT updated_at FROM bot_public_cards').all() as { updated_at: number }[]),
+    ...(db
+      .prepare(
+        'SELECT delivered_at AS updated_at FROM bot_group_card_deliveries WHERE group_id = ?'
+      )
+      .all(groupId) as { updated_at: number }[])
   ]
   return {
     groupId,
     announcement,
     reads,
     tasks,
+    cards,
+    cardDeliveries,
     totalProgress: totalWeight > 0 ? Math.round(weighted / totalWeight) : 0,
     updatedAt: stamps.reduce((max, row) => Math.max(max, Number(row.updated_at) || 0), 0)
   }
@@ -365,4 +391,58 @@ export async function stopTask(
     expectedRevision: task.revision,
     patch: { status: 'stopped' }
   })
+}
+
+export function savePublicCard(
+  runtime: unknown,
+  input: {
+    botId: string
+    specialties: string
+    responsibilities: string
+    avoid: string
+    skills: string[]
+    workDirectories: string[]
+  }
+): BotPublicCard {
+  const db = database(runtime)
+  ensureBotGroupCollaborationTables(db)
+  const now = Date.now()
+  const empty =
+    !input.specialties.trim() &&
+    !input.responsibilities.trim() &&
+    !input.avoid.trim() &&
+    input.skills.length === 0 &&
+    input.workDirectories.length === 0
+  if (empty) {
+    db.prepare('DELETE FROM bot_public_cards WHERE bot_id = ?').run(input.botId)
+    return { ...input, updatedAt: now }
+  }
+  const card: BotPublicCard = {
+    botId: input.botId,
+    specialties: input.specialties.trim(),
+    responsibilities: input.responsibilities.trim(),
+    avoid: input.avoid.trim(),
+    skills: input.skills.map((value) => value.trim()).filter(Boolean),
+    workDirectories: input.workDirectories.map((value) => value.trim()).filter(Boolean),
+    updatedAt: now
+  }
+  db.prepare(
+    'INSERT INTO bot_public_cards(bot_id, record, updated_at) VALUES (?, ?, ?) ON CONFLICT(bot_id) DO UPDATE SET record=excluded.record, updated_at=excluded.updated_at'
+  ).run(input.botId, JSON.stringify(card), now)
+  return card
+}
+
+export function markCardsDelivered(
+  runtime: unknown,
+  groupId: string,
+  botIds: string[],
+  cardsHash: string
+): void {
+  const db = database(runtime)
+  ensureBotGroupCollaborationTables(db)
+  const now = Date.now()
+  const statement = db.prepare(
+    'INSERT INTO bot_group_card_deliveries(group_id, bot_id, cards_hash, delivered_at) VALUES (?, ?, ?, ?) ON CONFLICT(group_id, bot_id) DO UPDATE SET cards_hash=excluded.cards_hash, delivered_at=excluded.delivered_at'
+  )
+  for (const botId of botIds) statement.run(groupId, botId, cardsHash, now)
 }

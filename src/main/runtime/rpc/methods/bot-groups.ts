@@ -23,7 +23,9 @@ import {
   BotGroupCollaborationWait,
   BotGroupTaskCreate,
   BotGroupTaskUpdate,
-  BotGroupTaskStop
+  BotGroupTaskStop,
+  BotPublicCardSave,
+  BotGroupCardsMarkDelivered
 } from '../../../../shared/bots/bot-group-collaboration'
 import {
   waitCollaboration,
@@ -32,7 +34,9 @@ import {
   acknowledgeAnnouncement,
   createTask,
   updateTask,
-  stopTask
+  stopTask,
+  savePublicCard,
+  markCardsDelivered
 } from './bot-group-collaboration'
 
 async function botGroups(runtime: OrcaRuntimeService) {
@@ -232,6 +236,33 @@ export const BOT_GROUP_METHODS = [
         params.since,
         params.timeoutMs ?? 10000
       )
+    }
+  }),
+  defineMethod({
+    name: 'bots.cards.save',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotPublicCardSave,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      if (!context.runtime.bots.list().some((bot) => bot.id === params.botId))
+        throw new Error('Bot does not exist on this host.')
+      return { card: savePublicCard(context.runtime, params) }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.cards.delivered',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupCardsMarkDelivered,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      groups.store.get(params.groupId)
+      markCardsDelivered(context.runtime, params.groupId, params.botIds, params.cardsHash)
+      return { delivered: params.botIds.length }
     }
   }),
   defineMethod({

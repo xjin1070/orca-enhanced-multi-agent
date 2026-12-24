@@ -122,7 +122,8 @@ export function useBotGroupComposerTransport(props: {
       let outgoingText = workflowOutgoingText(config, names, text)
       // Announcements are persistent per-group context. Deliver the full text only once to each
       // member that has not acknowledged the current version, then record that receipt in the backend.
-      let announcementRecipients: string[] = []
+      let cardsHash = ''
+      let cardRecipients: string[] = []
       {
         try {
           const snapshot = await callBotRpc<{
@@ -133,6 +134,16 @@ export function useBotGroupComposerTransport(props: {
               attachments: { name: string; storedPath?: string }[]
             } | null
             reads: { botId: string; version: number }[]
+            cards?: {
+              botId: string
+              specialties: string
+              responsibilities: string
+              avoid: string
+              skills: string[]
+              workDirectories: string[]
+              updatedAt: number
+            }[]
+            cardDeliveries?: { botId: string; cardsHash: string }[]
           }>(sendGroup, 'bots.groups.collaboration.read', { groupId: sendGroup.id })
           const announcement = snapshot.announcement
           const allIds = sendGroup.members.map((member) => member.botId)
@@ -142,7 +153,7 @@ export function useBotGroupComposerTransport(props: {
           } else if (config.mode === 'claim' || config.mode === 'arena') {
             candidates = allIds
           } else {
-            // Free discussion: deliver the announcement only to Actually addressed recipients in this draft.
+            // Free discussion: deliver group context only to actually addressed recipients in this draft.
             const mentioned = Object.entries(names)
               .filter(([, name]) => name && text.includes(`@${name}`))
               .map(([id]) => id)
@@ -151,7 +162,7 @@ export function useBotGroupComposerTransport(props: {
             else if (sendGroup.replyMode.kind === 'all') candidates = allIds
             else if (sendGroup.replyMode.kind === 'bot') candidates = [sendGroup.replyMode.botId]
           }
-          announcementRecipients = announcement
+          const announcementRecipients = announcement
             ? candidates.filter(
                 (botId) =>
                   allIds.includes(botId) &&
@@ -160,26 +171,60 @@ export function useBotGroupComposerTransport(props: {
                   )
               )
             : []
+          const cards = (snapshot.cards ?? []).filter((card) => allIds.includes(card.botId))
+          cardsHash = cards.map((card) => `${card.botId}:${card.updatedAt}`).join('|')
+          cardRecipients =
+            cards.length > 0 && cardsHash
+              ? candidates.filter(
+                  (botId) =>
+                    allIds.includes(botId) &&
+                    !(snapshot.cardDeliveries ?? []).some(
+                      (row) => row.botId === botId && row.cardsHash === cardsHash
+                    )
+                )
+              : []
+          const notices: string[] = []
           if (announcement && announcementRecipients.length > 0) {
             const attachmentLines =
               announcement.attachments.length > 0
                 ? `\n公告附件：${announcement.attachments.map((file) => (file.storedPath ? `${file.name}（${file.storedPath}）` : file.name)).join('、')}`
                 : ''
-            const notice = `〔本群公告 v${announcement.version} · 仅首次阅读〕${announcement.title}\n${announcement.text}${attachmentLines}\n请阅读公告及附件，确认后运行：orca bot announcement ack --version ${announcement.version}\n〔公告结束，以下是本轮任务〕`
+            notices.push(
+              `〔本群公告 v${announcement.version} · 仅首次阅读〕${announcement.title}\n${announcement.text}${attachmentLines}\n请阅读公告及附件，确认后运行：orca bot announcement ack --version ${announcement.version}\n〔公告结束，以下是本轮任务〕`
+            )
+          }
+          if (cardRecipients.length > 0) {
+            const lines = cards
+              .map((card) =>
+                [
+                  `成员：${names[card.botId] ?? card.botId}（${card.botId}）`,
+                  `擅长：${card.specialties || '未填写'}`,
+                  `职责：${card.responsibilities || '未填写'}`,
+                  `避免分派：${card.avoid || '未填写'}`,
+                  `技能：${card.skills.join('、') || '未填写'}`,
+                  `工作目录：${card.workDirectories.join('、') || '未填写'}`
+                ].join('\n')
+              )
+              .join('\n\n')
+            notices.push(
+              `〔本群公开协作卡 · 仅首次或更新后发送〕\n${lines}\n以上是成员自愿公开的职责信息，不包含私有设定。需要时也可运行 orca bot cards 查看。\n〔协作卡结束〕`
+            )
+          }
+          if (notices.length > 0) {
+            const notice = notices.join('\n\n')
             if (config.mode === 'discuss') {
-              // Prepend a mention only for recipients that still need to read it; acked members keep the original routing.
+              const recipients = [...new Set([...announcementRecipients, ...cardRecipients])]
               const mention =
-                announcementRecipients.length === allIds.length
+                recipients.length === allIds.length
                   ? '@everyone '
-                  : announcementRecipients.map((botId) => `@${names[botId] ?? botId}`).join(' ') +
-                    ' '
+                  : recipients.map((botId) => `@${names[botId] ?? botId}`).join(' ') + ' '
               outgoingText = `${mention}${notice}\n${outgoingText}`
             } else {
               outgoingText = `${notice}\n${outgoingText}`
             }
           }
         } catch {
-          /* announcement is auxiliary; never block the user's message on it */
+          /* group context is auxiliary; never block the user's message on it */
         }
       }
       const { message } = await callBotRpc<{ message: BotGroupMessage }>(
@@ -195,6 +240,13 @@ export function useBotGroupComposerTransport(props: {
           ...(images.length > 0 ? { images } : {})
         }
       )
+      if (cardRecipients.length > 0 && cardsHash) {
+        void callBotRpc(sendGroup, 'bots.groups.cards.delivered', {
+          groupId: sendGroup.id,
+          botIds: cardRecipients,
+          cardsHash
+        }).catch(() => {})
+      }
       recordBotGroupWorkflowDispatch(
         sendGroup.id,
         config,

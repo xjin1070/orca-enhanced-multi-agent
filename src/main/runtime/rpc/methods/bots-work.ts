@@ -150,6 +150,29 @@ export const BOT_WORK_METHODS = [
     }
   }),
   defineMethod({
+    name: 'bots.peerCards.list',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupBotTaskList,
+    handler: async (params, context) => {
+      const caller = callerOf(params.callerSessionId, context)
+      if (!caller)
+        throw new InvalidArgumentError(
+          'Collaboration card lookup must run from a group member session.'
+        )
+      const bot = botOf({ callerSessionId: params.callerSessionId }, context)
+      const room = runtimeBotGroups(context.runtime).store.memberOf(caller)
+      if (!room || room.member.botId !== bot.id)
+        throw new InvalidArgumentError('This session is not a member of that Bot group.')
+      const ids = new Set(room.group.members.map((member) => member.botId))
+      return {
+        cards: readCollaboration(context.runtime, room.group.id).cards.filter((card) =>
+          ids.has(card.botId)
+        )
+      }
+    }
+  }),
+  defineMethod({
     name: 'bots.announcements.ack',
     permission: 'workspace',
     share: 'not-shared',

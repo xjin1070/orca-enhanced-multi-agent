@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest'
 import {
   acknowledgeAnnouncement,
   atomicClaimTask,
+  markCardsDelivered,
+  savePublicCard,
   createTask,
   publishAnnouncement,
   readCollaboration,
@@ -147,6 +149,42 @@ describe('atomic Bot claim', () => {
     expect(() => atomicClaimTask(runtime, groupId, 'codex', created.id, created.revision)).toThrow(
       /领取/
     )
+    db.close()
+  })
+})
+
+describe('public collaboration cards', () => {
+  it('stores only public fields, updates, withdraws and records group deliveries', () => {
+    const { db, runtime } = memoryRuntime()
+    const saved = savePublicCard(runtime, {
+      botId: 'qwen',
+      specialties: '轻量代码',
+      responsibilities: '脚本维护',
+      avoid: '大型改造',
+      skills: ['TypeScript'],
+      workDirectories: ['D:/work/qwen']
+    })
+    expect(saved).toMatchObject({
+      botId: 'qwen',
+      specialties: '轻量代码',
+      avoid: '大型改造',
+      skills: ['TypeScript']
+    })
+    expect(readCollaboration(runtime, groupId).cards).toHaveLength(1)
+    markCardsDelivered(runtime, groupId, ['ds'], `qwen:${saved.updatedAt}`)
+    expect(readCollaboration(runtime, groupId).cardDeliveries).toMatchObject([
+      { botId: 'ds', cardsHash: `qwen:${saved.updatedAt}` }
+    ])
+    expect(readCollaboration(runtime, 'other-group').cardDeliveries).toEqual([])
+    savePublicCard(runtime, {
+      botId: 'qwen',
+      specialties: '',
+      responsibilities: '',
+      avoid: '',
+      skills: [],
+      workDirectories: []
+    })
+    expect(readCollaboration(runtime, groupId).cards).toEqual([])
     db.close()
   })
 })

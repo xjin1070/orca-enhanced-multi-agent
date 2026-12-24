@@ -69,6 +69,34 @@ export const BOT_WORK_HANDLERS: Record<string, CommandHandler> = {
       ].join('\n')
     )
   },
+  'bot cards': async ({ client, json }) => {
+    const result = await callBots<{
+      cards: {
+        botId: string
+        specialties: string
+        responsibilities: string
+        avoid: string
+        skills: string[]
+        workDirectories: string[]
+      }[]
+    }>(client, 'bots.peerCards.list', callerChat())
+    printResult(result, json, (value) =>
+      value.cards.length === 0
+        ? 'No public collaboration cards in this group.'
+        : value.cards
+            .map((card) =>
+              [
+                `Bot ${card.botId}`,
+                `  擅长：${card.specialties || '未填写'}`,
+                `  职责：${card.responsibilities || '未填写'}`,
+                `  避免分派：${card.avoid || '未填写'}`,
+                `  技能：${card.skills.join('、') || '未填写'}`,
+                `  工作目录：${card.workDirectories.join('、') || '未填写'}`
+              ].join('\n')
+            )
+            .join('\n\n')
+    )
+  },
   'bot announcement ack': async ({ client, json, flags }) => {
     const version = Number(getPresentStringFlag(flags, 'version'))
     if (!Number.isInteger(version) || version < 1)

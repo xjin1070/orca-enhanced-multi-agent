@@ -16,6 +16,7 @@ import {
   type BotGroupWorkflowAssignment
 } from './bot-group-workflow'
 import { BotGroupAnnouncement } from './BotGroupAnnouncement'
+import { BotPublicCardsPanel } from './BotPublicCardsPanel'
 import { openBotGroupOnboardingTour } from './bot-group-onboarding-state'
 import {
   ALL_AGENT_PROGRESS_VIEW_KEY,
@@ -869,6 +870,7 @@ export function BotGroupProgressBoard({
   return (
     <div data-bot-collaboration-sidebar="" className="space-y-2">
       <BotGroupAnnouncement group={group} members={localMembers} />
+      <BotPublicCardsPanel group={group} members={localMembers} />
       <section
         aria-label="Agent 协作实时进度"
         data-bot-group-progress-board=""

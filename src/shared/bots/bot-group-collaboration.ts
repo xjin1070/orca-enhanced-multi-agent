@@ -66,11 +66,23 @@ export type BotGroupTaskPatch = Partial<
     | 'parentTaskId'
   >
 >
+export type BotPublicCard = {
+  botId: string
+  specialties: string
+  responsibilities: string
+  avoid: string
+  skills: string[]
+  workDirectories: string[]
+  updatedAt: number
+}
+export type BotPublicCardDelivery = { botId: string; cardsHash: string; deliveredAt: number }
 export type BotGroupCollaborationSnapshot = {
   groupId: string
   announcement: BotGroupAnnouncement | null
   reads: BotGroupAnnouncementRead[]
   tasks: BotGroupTask[]
+  cards: BotPublicCard[]
+  cardDeliveries: BotPublicCardDelivery[]
   totalProgress: number
   updatedAt: number
 }
@@ -157,6 +169,22 @@ export const BotGroupTaskStop = lazyZodSchema(() =>
   TaskId.extend({ expectedRevision: z.number().int().positive() })
 )
 
+export const BotPublicCardSave = lazyZodSchema(() =>
+  z.object({
+    botId: z.string().min(1),
+    specialties: z.string().max(2000),
+    responsibilities: z.string().max(4000),
+    avoid: z.string().max(4000),
+    skills: z.array(z.string().max(200)).max(30),
+    workDirectories: z.array(z.string().max(1000)).max(20)
+  })
+)
+export const BotGroupCardsMarkDelivered = lazyZodSchema(() =>
+  GroupId.extend({
+    botIds: z.array(z.string().min(1)).min(1).max(32),
+    cardsHash: z.string().min(1).max(128)
+  })
+)
 export const BotGroupBotAnnouncementAck = lazyZodSchema(() =>
   z.object({ callerSessionId: z.string().min(1).optional(), version: z.number().int().positive() })
 )

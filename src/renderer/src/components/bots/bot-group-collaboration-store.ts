@@ -11,6 +11,8 @@ const EMPTY: BotGroupCollaborationSnapshot = {
   announcement: null,
   reads: [],
   tasks: [],
+  cards: [],
+  cardDeliveries: [],
   totalProgress: 0,
   updatedAt: 0
 }
@@ -125,6 +127,30 @@ export const collaborationActions = {
       attachments: { name: string; mime: string; bytes: number; dataBase64: string }[]
     }
   ) => mutate(group, 'bots.groups.announcement.publish', input),
+  savePublicCard: async (
+    group: BotGroup,
+    input: {
+      botId: string
+      specialties: string
+      responsibilities: string
+      avoid: string
+      skills: string[]
+      workDirectories: string[]
+    }
+  ) => {
+    try {
+      const result = await callBotRpc<{ card: BotGroupCollaborationSnapshot['cards'][number] }>(
+        group,
+        'bots.cards.save',
+        input
+      )
+      await refreshBotGroupCollaboration(group.id)
+      return result.card
+    } catch (error) {
+      setError(group.id, error)
+      return null
+    }
+  },
   acknowledgeAnnouncement: async (group: BotGroup, botId: string, version: number) => {
     try {
       setSnapshot(

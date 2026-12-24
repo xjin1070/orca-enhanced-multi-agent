@@ -21,7 +21,21 @@ import {
   BotGroupTurnRows,
   BotGroupUpdate
 } from '../bots/bot-group'
-import { BotGroupAnnouncementAck, BotGroupAnnouncementPublish, BotGroupBotAnnouncementAck, BotGroupBotTaskClaim, BotGroupBotTaskList, BotGroupBotTaskUpdate, BotGroupCollaborationRead, BotGroupCollaborationWait, BotGroupTaskCreate, BotGroupTaskStop, BotGroupTaskUpdate } from '../bots/bot-group-collaboration'
+import {
+  BotGroupAnnouncementAck,
+  BotGroupAnnouncementPublish,
+  BotGroupBotAnnouncementAck,
+  BotGroupBotTaskClaim,
+  BotGroupBotTaskList,
+  BotGroupBotTaskUpdate,
+  BotGroupCardsMarkDelivered,
+  BotPublicCardSave,
+  BotGroupCollaborationRead,
+  BotGroupCollaborationWait,
+  BotGroupTaskCreate,
+  BotGroupTaskStop,
+  BotGroupTaskUpdate
+} from '../bots/bot-group-collaboration'
 import { BotOfferAnswerParams } from '../bots/bot-offer-answers'
 import {
   BotShareProvisionPhoneParams,
@@ -1700,6 +1714,9 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.upNext.seen': BotUpNextSeen,
   'bots.upNext.unseen': null,
   'bots.announcements.ack': BotGroupBotAnnouncementAck,
+  'bots.cards.save': BotPublicCardSave,
+  'bots.groups.cards.delivered': BotGroupCardsMarkDelivered,
+  'bots.peerCards.list': BotGroupBotTaskList,
   'bots.tasks.list': BotGroupBotTaskList,
   'bots.tasks.claim': BotGroupBotTaskClaim,
   'bots.tasks.update': BotGroupBotTaskUpdate,
