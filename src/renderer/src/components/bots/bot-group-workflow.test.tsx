@@ -46,6 +46,15 @@ describe('prototype Agent Collaboration workflow modes', () => {
     expect(botGroupWorkflowState('g').assignments.ds?.status).toBe('finished')
     setBotGroupLeadAgent('g', 'codex')
     expect(botGroupWorkflowState('g').config.leadBotId).toBe('codex')
+    expect(
+      workflowOutgoingText(botGroupWorkflowState('g').config, names, '@Claudebot 帮我看 @everyone')
+    ).toContain('Claudebot 帮我看 everyone')
+    expect(
+      workflowOutgoingText(botGroupWorkflowState('g').config, names, '@Claudebot 帮我看 @everyone')
+    ).not.toContain('@Claudebot')
+    expect(
+      workflowOutgoingText(botGroupWorkflowState('g').config, names, '@Claudebot 帮我看 @everyone')
+    ).not.toContain('@everyone')
     expect(botGroupWorkflowState('g').assignments).toEqual({})
   })
 

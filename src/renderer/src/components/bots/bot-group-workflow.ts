@@ -169,6 +169,19 @@ export function workflowOutgoingText(
   text: string
 ): string {
   if (/^\s*\//.test(text)) return text
+  // A single designated responder must not be bypassed by @mentions typed into the original draft.
+  if ((config.mode === 'lead' || config.mode === 'strict') && config.leadBotId) {
+    const selectedName = botNames[config.leadBotId]
+    if (selectedName) {
+      let sanitized = text.replace(/@everyone\b/gi, 'everyone')
+      for (const [id, name] of Object.entries(botNames)) {
+        if (id === config.leadBotId || !name) continue
+        const pattern = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        sanitized = sanitized.replace(new RegExp('@' + pattern, 'gi'), name)
+      }
+      text = sanitized
+    }
+  }
   const allowChildren = botGroupWorkflowAllowsSubagents(config)
   const childHint = allowChildren
     ? '可调用自己的原生子 Agent 并行处理子任务，结果由你核验并代表你汇报。'

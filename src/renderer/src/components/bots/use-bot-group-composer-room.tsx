@@ -23,6 +23,7 @@ import { subscribeToNativeChatComposerDraft } from '../native-chat/drafts/native
 import { readNativeChatDraftCache } from '../native-chat/drafts/native-chat-draft-views'
 import { BotAvatar } from './BotAvatar'
 import { BotGroupReplyPicker } from './BotGroupReplyPicker'
+import { useBotGroupWorkflow } from './bot-group-workflow'
 
 /** The group composer's room: `@` lists members, and who would answer the current draft. */
 export function useBotGroupComposerRoom(
@@ -37,6 +38,9 @@ export function useBotGroupComposerRoom(
   localBots: readonly Bot[]
 } {
   const t = useTranslate()
+  const workflow = useBotGroupWorkflow(group?.id)
+  const singleResponder = workflow?.config.mode === 'lead' || workflow?.config.mode === 'strict'
+  const singleResponderId = singleResponder ? (workflow?.config.leadBotId ?? null) : null
   const subscribeDraft = useCallback(
     (listener: () => void) => subscribeToNativeChatComposerDraft(draftScope, listener),
     [draftScope]
@@ -85,6 +89,11 @@ export function useBotGroupComposerRoom(
       group && {
         replies: {
           label: (draft) => {
+            if (singleResponder) {
+              return (
+                memberBots.find((bot) => bot.id === singleResponderId)?.name ?? '请选择主 Agent'
+              )
+            }
             const text = sentDraft(draft)
             const audience =
               text === null ? 'invalid' : botGroupDraftAudience(text, group, localBots)
@@ -93,27 +102,38 @@ export function useBotGroupComposerRoom(
           render: (label) => (
             <BotGroupReplyPicker
               group={group}
-              bots={localBots}
+              bots={
+                singleResponder
+                  ? localBots.filter((bot) => bot.id === singleResponderId)
+                  : localBots
+              }
               label={label}
               onChange={changeGroup}
             />
           )
         },
         mentions: [
-          ...memberBots.map((bot) => ({
+          ...(singleResponder
+            ? memberBots.filter((bot) => bot.id === singleResponderId)
+            : memberBots
+          ).map((bot) => ({
             name: bot.name,
             recentKey: botRefKey(bot),
             icon: <BotAvatar bot={bot} className="size-5 shrink-0" />
           })),
-          {
-            name: 'everyone',
-            icon: <Users className="size-5 shrink-0 p-0.5 text-muted-foreground" />
-          }
+          ...(singleResponder
+            ? []
+            : [
+                {
+                  name: 'everyone',
+                  icon: <Users className="size-5 shrink-0 p-0.5 text-muted-foreground" />
+                }
+              ])
         ],
         placeholder: t('bots.groups.composerPlaceholder', 'Message the group, @ to mention a bot'),
         holdsContextUsage: true
       },
-    [changeGroup, group, localBots, memberBots, sentDraft, t]
+    [changeGroup, group, localBots, memberBots, sentDraft, t, singleResponder, singleResponderId]
   )
   return { room, mentionNames, recipientId, localBots }
 }
