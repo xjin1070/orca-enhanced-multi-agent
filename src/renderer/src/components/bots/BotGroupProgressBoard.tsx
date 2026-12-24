@@ -1,5 +1,6 @@
 import { Bot, Check, ChevronDown, LoaderCircle, RotateCcw, Search, Square } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { cn } from '@/lib/class-names'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { NativeChatEffortSlider } from '@/components/native-chat/session/options/controls/NativeChatEffortSlider'
@@ -268,6 +269,24 @@ function MemberModelPicker({
       data-bot-progress-interactive=""
     >
       <span>模型</span>
+      {open
+        ? createPortal(
+            <div
+              data-bot-model-scrim=""
+              aria-hidden
+              className="fixed inset-0 z-[59] cursor-default bg-transparent"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                lastModelPickerDismissedAt = Date.now()
+                setOpen(false)
+                setQuery('')
+              }}
+            />,
+            document.body
+          )
+        : null}
       <Popover
         modal
         open={open}
@@ -297,6 +316,7 @@ function MemberModelPicker({
           </button>
         </PopoverTrigger>
         <PopoverContent
+          onPointerDownOutside={(event) => event.preventDefault()}
           align="start"
           side="bottom"
           sideOffset={4}
