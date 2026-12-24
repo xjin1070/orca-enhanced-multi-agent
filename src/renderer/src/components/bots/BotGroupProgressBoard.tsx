@@ -27,6 +27,7 @@ import {
 } from './bot-group-progress-view'
 import {
   resetBotGroupMemberContext,
+  setBotGroupMemberModel,
   useBotGroupMemberSession,
   type BotGroupMemberSessionSnapshot
 } from './bot-group-member-session'
@@ -124,6 +125,7 @@ function MemberSessionDetails({
           </span>
         ) : null}
       </div>
+      {session?.modelChoices?.length ? <MemberModelPicker session={session} /> : null}
       {context ? (
         <div
           data-bot-session-context=""
@@ -160,6 +162,71 @@ function MemberSessionDetails({
         </div>
       ) : null}
       {session?.canReset ? <MemberResetControl session={session} /> : null}
+    </div>
+  )
+}
+
+function MemberModelPicker({
+  session
+}: {
+  session: BotGroupMemberSessionSnapshot
+}): React.JSX.Element {
+  const [pending, setPending] = useState<string | null>(null)
+  const [result, setResult] = useState<string | null>(null)
+  const choices = session.modelChoices ?? []
+  const locked = session.busy || session.canSetModel === false
+  const selected = pending ?? session.selectedModel ?? ''
+  const lockReason = session.busy
+    ? '当前正在工作，结束后可切换模型'
+    : session.canSetModel === false
+      ? (session.modelDisabledReason ?? '当前 Agent 不支持在这里切换模型')
+      : undefined
+  return (
+    <div
+      className="flex min-w-0 flex-wrap items-center gap-1 text-[10px] text-muted-foreground"
+      data-bot-model-picker=""
+      data-bot-progress-interactive=""
+    >
+      <span>模型</span>
+      <select
+        aria-label={`切换 ${session.agent} 模型`}
+        data-bot-model-select=""
+        value={selected}
+        disabled={locked || pending !== null}
+        title={lockReason ?? '通过该 Agent 的原生会话选项切换模型'}
+        onChange={(event) => {
+          const model = event.target.value
+          setPending(model)
+          setResult(null)
+          void setBotGroupMemberModel(session.sessionId, model).then((outcome) => {
+            setPending(null)
+            setResult(outcome.accepted ? null : (outcome.error ?? '切换模型失败'))
+          })
+        }}
+        className="min-w-0 max-w-40 rounded border border-border/80 bg-background/80 px-1 py-0.5 text-[10px] text-foreground outline-none [color-scheme:dark] disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {selected === '' ? (
+          <option value="" disabled style={{ backgroundColor: '#18181b', color: '#a1a1aa' }}>
+            选择模型…
+          </option>
+        ) : null}
+        {choices.map((choice) => (
+          <option
+            key={choice.value}
+            value={choice.value}
+            style={{ backgroundColor: '#18181b', color: '#f4f4f5' }}
+          >
+            {choice.label}
+          </option>
+        ))}
+      </select>
+      {pending !== null ? <span role="status">正在切换…</span> : null}
+      {result ? (
+        <span role="status" className="text-rose-600 dark:text-rose-300">
+          {result}
+        </span>
+      ) : null}
+      {locked && pending === null ? <span>{lockReason}</span> : null}
     </div>
   )
 }
@@ -659,7 +726,8 @@ export function BotGroupProgressBoard({
             className="ml-1 text-amber-700 dark:text-amber-300"
           >
             · {BOT_GROUP_WORKFLOW_LABELS[workflow.config.mode]}
-            {workflow.config.mode === 'lead' && workflow.config.leadBotId
+            {(workflow.config.mode === 'lead' || workflow.config.mode === 'strict') &&
+            workflow.config.leadBotId
               ? `（${workflow.config.mode === 'strict' ? '执行 Agent' : '主 Agent'}：${members.find((member) => member.id === workflow.config.leadBotId)?.name ?? '未选择'}）`
               : ''}
           </span>

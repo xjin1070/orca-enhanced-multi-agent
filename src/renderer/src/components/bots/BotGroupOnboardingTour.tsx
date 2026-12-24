@@ -71,8 +71,7 @@ export const BOT_GROUP_ONBOARDING_STEPS: readonly BotGroupOnboardingStep[] = [
     id: 'views',
     title: '每个 Agent 独立选择显示方式',
     body: '卡片顶部的三个小按钮：「折叠」只留名称和状态，「精简」显示任务计数与上下文摘要，「详细」展开全部内容和重置入口。面板标题旁的「全部」可以一次设置所有 Agent；之后单独调整某个 Agent 时会显示为混合状态。',
-    tip: '直接点卡片区域会自适应切换：详细→折叠，折叠或精简→详细；再点一次恢复你原本设置的模式。',
-    tip: '每张卡的选择分别保存，重启 Orca 后仍保留。',
+    tip: '直接点卡片区域会自适应切换：详细→折叠，折叠或精简→详细；再点一次恢复原设置。每张卡的选择分别保存，重启后仍保留。',
     target: 'card-view'
   },
   {

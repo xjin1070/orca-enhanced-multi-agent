@@ -5,7 +5,9 @@ import { selectStructuredAgentContextUsage } from '../../../../shared/agent-sess
 import { compactionSizeText, readBotGroupCompactions } from './bot-group-compaction'
 import {
   buildBotGroupMemberSessionSnapshot,
+  registerBotGroupMemberModelAction,
   registerBotGroupMemberSessionAction,
+  setBotGroupMemberModel,
   reportedMemberModel,
   resetBotGroupMemberContext,
   resetBotGroupMemberSessionStoreForTests
@@ -172,6 +174,41 @@ describe('explicit member context reset', () => {
     expect(action).toHaveBeenCalledTimes(1)
     registerBotGroupMemberSessionAction('session-a', null)
     await expect(resetBotGroupMemberContext('session-a')).resolves.toMatchObject({
+      accepted: false
+    })
+  })
+})
+
+describe('explicit per-member model selection', () => {
+  it('exposes provider choices and invokes only the registered model setter', async () => {
+    const options = modelOptions('reported').map((option) => ({
+      ...option,
+      settable: true
+    })) as SessionOptionDescriptor[]
+    const snapshot = buildBotGroupMemberSessionSnapshot({
+      sessionId: 'session-model',
+      agent: 'dsh',
+      status: 'ready',
+      isWorking: false,
+      optionSnapshot: options,
+      contextUsage: null,
+      messages: [],
+      busy: false
+    })
+    expect(snapshot).toMatchObject({
+      modelChoices: [{ value: 'deepseek-v4', label: 'DeepSeek V4.1 Flash' }],
+      selectedModel: 'deepseek-v4',
+      canSetModel: true
+    })
+    const setter = vi.fn(async () => ({ accepted: true, error: null }))
+    registerBotGroupMemberModelAction('session-model', setter)
+    await expect(setBotGroupMemberModel('session-model', 'deepseek-v4')).resolves.toEqual({
+      accepted: true,
+      error: null
+    })
+    expect(setter).toHaveBeenCalledWith('deepseek-v4')
+    registerBotGroupMemberModelAction('session-model', null)
+    await expect(setBotGroupMemberModel('session-model', 'deepseek-v4')).resolves.toMatchObject({
       accepted: false
     })
   })

@@ -26,7 +26,8 @@ import {
   buildBotGroupMemberSessionSnapshot,
   clearBotGroupMemberSession,
   publishBotGroupMemberSession,
-  registerBotGroupMemberSessionAction
+  registerBotGroupMemberSessionAction,
+  registerBotGroupMemberModelAction
 } from './bot-group-member-session'
 
 /** The question a member asked without stopping, as its own chat would show it. */
@@ -237,6 +238,17 @@ export const BotGroupSessionReader = memo(function BotGroupSessionReader({
     )
     return () => registerBotGroupMemberSessionAction(turn.sessionId, null)
   }, [turn.sessionId, controller.runConversationCommand])
+  useEffect(() => {
+    registerBotGroupMemberModelAction(turn.sessionId, async (model) => {
+      try {
+        await controller.setStructuredOption('model', model)
+        return { accepted: true, error: null }
+      } catch (error) {
+        return { accepted: false, error: error instanceof Error ? error.message : '切换模型失败。' }
+      }
+    })
+    return () => registerBotGroupMemberModelAction(turn.sessionId, null)
+  }, [turn.sessionId, controller.setStructuredOption])
   return <NativeChatAsyncQuestionAnnouncement announcement={announcement} />
 })
 

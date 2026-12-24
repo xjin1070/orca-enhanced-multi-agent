@@ -11,6 +11,13 @@ export type BotGroupMemberSessionSnapshot = {
   isWorking: boolean
   /** Provider-confirmed model label; absent until an option report names it. */
   modelLabel?: string
+  /** Models the provider exposes for this member's session; absent when it has no model option. */
+  modelChoices?: readonly { value: string; label: string }[]
+  /** Currently selected/effective model option value, when the provider reports one. */
+  selectedModel?: string
+  /** Whether the provider accepts changing the model on this live session. */
+  canSetModel?: boolean
+  modelDisabledReason?: string
   /** Provider report or usage-derived occupancy. Auto-compaction threshold is report-only. */
   context: {
     usedTokens: number | null
@@ -66,12 +73,32 @@ export function buildBotGroupMemberSessionSnapshot(input: {
       : undefined
   const compactions = readBotGroupCompactions(input.messages)
   const latest = compactions.at(-1)
+  const modelOption = input.optionSnapshot.find((option) => option.id === 'model')
+  const modelSelect = modelOption?.kind.type === 'select' ? modelOption.kind : undefined
+  const modelChoices = modelSelect?.choices
+    .filter((choice) => choice.value !== '' && choice.value.toLowerCase() !== 'unknown')
+    .map((choice) => ({ value: choice.value, label: choice.label }))
+  const selectedModel =
+    modelSelect?.currentValue ??
+    modelSelect?.reportedValue ??
+    modelOption?.fallbackModel ??
+    modelSelect?.choices.find((choice) => choice.value === modelSelect?.currentValue)?.value
   return {
     sessionId: input.sessionId,
     agent: input.agent,
     status: input.status,
     isWorking: input.isWorking,
     modelLabel: reportedMemberModel(input.optionSnapshot),
+    ...(modelChoices && modelChoices.length > 0
+      ? {
+          modelChoices,
+          ...(selectedModel ? { selectedModel } : {}),
+          canSetModel: modelOption?.settable === true,
+          ...(modelOption?.disabledReason
+            ? { modelDisabledReason: modelOption.disabledReason }
+            : {})
+        }
+      : {}),
     context: usage
       ? {
           usedTokens: usage.usedTokens,
@@ -100,6 +127,10 @@ export function buildBotGroupMemberSessionSnapshot(input: {
 const snapshots = new Map<string, BotGroupMemberSessionSnapshot>()
 const listeners = new Set<() => void>()
 const actions = new Map<string, () => Promise<{ accepted: boolean; error: string | null }>>()
+const modelActions = new Map<
+  string,
+  (model: string) => Promise<{ accepted: boolean; error: string | null }>
+>()
 
 function emit(): void {
   for (const listener of listeners) listener()
@@ -167,8 +198,31 @@ export async function resetBotGroupMemberContext(
   }
 }
 
+export function registerBotGroupMemberModelAction(
+  sessionId: string,
+  action: ((model: string) => Promise<{ accepted: boolean; error: string | null }>) | null
+): void {
+  if (action) modelActions.set(sessionId, action)
+  else modelActions.delete(sessionId)
+}
+
+/** Explicit user pick through the provider's own structured model option. */
+export async function setBotGroupMemberModel(
+  sessionId: string,
+  model: string
+): Promise<{ accepted: boolean; error: string | null }> {
+  const action = modelActions.get(sessionId)
+  if (!action) return { accepted: false, error: '专属会话尚未连接，无法切换模型。' }
+  try {
+    return await action(model)
+  } catch (error) {
+    return { accepted: false, error: error instanceof Error ? error.message : '切换模型失败。' }
+  }
+}
+
 export function resetBotGroupMemberSessionStoreForTests(): void {
   snapshots.clear()
   actions.clear()
+  modelActions.clear()
   listeners.clear()
 }
