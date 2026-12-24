@@ -57,6 +57,7 @@ import { BotGroupCollapsedOutput } from './BotGroupCollapsedOutput'
 import { useBotGroupOutputCollapsed } from './bot-group-collapsed-output'
 import { summarizeBotGroupOutput } from './bot-group-output-summary'
 import { humanizeBotFileSizeMessages } from './bot-readable-file-sizes'
+import { readBotGroupCompactions } from './bot-group-compaction'
 import { extractBotOutputFiles } from './bot-output-files'
 import { BotGroupOutputFiles } from './BotGroupOutputFiles'
 const noItems: never[] = []
@@ -284,6 +285,7 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
   const projectRows = useMemo(() => createBotGroupTurnSlots(), [])
   const rows = useMemo(() => projectRows(slots), [projectRows, slots])
   const canCollapseOutput = rows.length > 0
+  const compactions = useMemo(() => readBotGroupCompactions(messages), [messages])
   const outputFiles = useMemo(
     () => extractBotOutputFiles(messages, turn.reply ?? turn.answer ?? ''),
     [messages, turn.reply, turn.answer]
@@ -447,7 +449,7 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
             />
           ) : (
             <>
-              <BotGroupTracePanel items={items} />
+              <BotGroupTracePanel items={items} compactions={compactions} />
               {scope.bar}
               {scope.lead}
               <NativeChatBotAnswerContext value>

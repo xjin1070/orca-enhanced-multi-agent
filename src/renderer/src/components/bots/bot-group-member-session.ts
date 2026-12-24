@@ -1,0 +1,169 @@
+import { useSyncExternalStore } from 'react'
+import type { NativeChatMessage } from '../../../../shared/native-chat/native-chat-types'
+import type { StructuredAgentContextUsage } from '../../../../shared/agent-session/conversation-context/structured-agent-session-context-usage'
+import type { SessionOptionDescriptor } from '../../../../shared/native-chat/input/native-chat-session-options'
+import { readBotGroupCompactions } from './bot-group-compaction'
+
+export type BotGroupMemberSessionSnapshot = {
+  sessionId: string
+  agent: string
+  status: string
+  isWorking: boolean
+  /** Provider-confirmed model label; absent until an option report names it. */
+  modelLabel?: string
+  /** Provider report or usage-derived occupancy. Auto-compaction threshold is report-only. */
+  context: {
+    usedTokens: number | null
+    windowTokens: number | null
+    percentage: number
+    estimated: boolean
+    reportedModel?: string
+    autoCompactAtTokens?: number
+  } | null
+  compactions: number
+  latestCompaction: {
+    tokensBefore: number | null
+    tokensAfter: number | null
+    idle: boolean
+  } | null
+  /** The provider's structured chat reports this member accepts the native `/clear` context reset. */
+  canReset: boolean
+  busy: boolean
+}
+
+/** Only an actual provider/applied model report counts; catalog defaults and guesses are not shown as running state. */
+export function reportedMemberModel(
+  options: readonly SessionOptionDescriptor[]
+): string | undefined {
+  const row = options.find((option) => option.id === 'model')
+  if (!row || row.kind.type !== 'select') return undefined
+  if (!['reported', 'applied'].includes(row.valueSource) && !row.kind.reportedValue)
+    return undefined
+  const current = row.fallbackModel ?? row.kind.reportedValue ?? row.kind.currentValue
+  if (!current) return undefined
+  const choice =
+    row.kind.choices?.find((candidate) => candidate.value === current) ??
+    row.kind.choices?.find((candidate) => candidate.value === row.kind.currentValue)
+  return choice?.label ?? current
+}
+
+export function buildBotGroupMemberSessionSnapshot(input: {
+  sessionId: string
+  agent: string
+  status: string
+  isWorking: boolean
+  optionSnapshot: readonly SessionOptionDescriptor[]
+  contextUsage: StructuredAgentContextUsage | null
+  messages: readonly NativeChatMessage[]
+  conversationCommands?: readonly string[]
+  busy: boolean
+}): BotGroupMemberSessionSnapshot {
+  const usage = input.contextUsage
+  const compactions = readBotGroupCompactions(input.messages)
+  const latest = compactions.at(-1)
+  return {
+    sessionId: input.sessionId,
+    agent: input.agent,
+    status: input.status,
+    isWorking: input.isWorking,
+    modelLabel: reportedMemberModel(input.optionSnapshot),
+    context: usage
+      ? {
+          usedTokens: usage.usedTokens,
+          windowTokens: usage.windowTokens,
+          percentage: usage.percentage,
+          estimated: usage.estimated,
+          ...(usage.reportedModel ? { reportedModel: usage.reportedModel } : {}),
+          ...(usage.autoCompactAtTokens !== undefined
+            ? { autoCompactAtTokens: usage.autoCompactAtTokens }
+            : {})
+        }
+      : null,
+    compactions: compactions.length,
+    latestCompaction: latest
+      ? {
+          tokensBefore: latest.tokensBefore,
+          tokensAfter: latest.tokensAfter,
+          idle: latest.idle
+        }
+      : null,
+    canReset: input.conversationCommands?.includes('clear') === true,
+    busy: input.busy
+  }
+}
+
+const snapshots = new Map<string, BotGroupMemberSessionSnapshot>()
+const listeners = new Set<() => void>()
+const actions = new Map<string, () => Promise<{ accepted: boolean; error: string | null }>>()
+
+function emit(): void {
+  for (const listener of listeners) listener()
+}
+
+function sameSnapshot(
+  left: BotGroupMemberSessionSnapshot,
+  right: BotGroupMemberSessionSnapshot
+): boolean {
+  return JSON.stringify(left) === JSON.stringify(right)
+}
+
+export function publishBotGroupMemberSession(snapshot: BotGroupMemberSessionSnapshot | null): void {
+  if (snapshot === null) return
+  const current = snapshots.get(snapshot.sessionId)
+  if (current && sameSnapshot(current, snapshot)) return
+  snapshots.set(snapshot.sessionId, snapshot)
+  emit()
+}
+
+export function clearBotGroupMemberSession(sessionId: string): void {
+  if (!snapshots.delete(sessionId)) return
+  emit()
+}
+
+export function subscribeBotGroupMemberSessions(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function botGroupMemberSessionSnapshot(
+  sessionId: string
+): BotGroupMemberSessionSnapshot | undefined {
+  return snapshots.get(sessionId)
+}
+
+export function useBotGroupMemberSession(
+  sessionId: string | undefined
+): BotGroupMemberSessionSnapshot | undefined {
+  return useSyncExternalStore(
+    subscribeBotGroupMemberSessions,
+    () => (sessionId ? snapshots.get(sessionId) : undefined),
+    () => undefined
+  )
+}
+
+export function registerBotGroupMemberSessionAction(
+  sessionId: string,
+  action: (() => Promise<{ accepted: boolean; error: string | null }>) | null
+): void {
+  if (action) actions.set(sessionId, action)
+  else actions.delete(sessionId)
+}
+
+/** Explicit user action only. Runs the provider's own `/clear`; never called automatically on errors or idle. */
+export async function resetBotGroupMemberContext(
+  sessionId: string
+): Promise<{ accepted: boolean; error: string | null }> {
+  const action = actions.get(sessionId)
+  if (!action) return { accepted: false, error: '专属会话尚未连接，无法重置上下文。' }
+  try {
+    return await action()
+  } catch (error) {
+    return { accepted: false, error: error instanceof Error ? error.message : '重置上下文失败。' }
+  }
+}
+
+export function resetBotGroupMemberSessionStoreForTests(): void {
+  snapshots.clear()
+  actions.clear()
+  listeners.clear()
+}

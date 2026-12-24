@@ -1,8 +1,16 @@
-import { Bot, Check, LoaderCircle } from 'lucide-react'
-import { useMemo } from 'react'
+import { Bot, Check, LoaderCircle, RotateCcw } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { cn } from '@/lib/class-names'
 import { botRefKey } from '@/lib/bot-hosts'
 import type { Bot as BotRecord } from '../../../../shared/bot-types'
+import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-group'
+import { formatContextTokenCount } from '../../../../shared/native-chat/native-chat-context-usage-summary'
+import { compactionSizeText } from './bot-group-compaction'
+import {
+  resetBotGroupMemberContext,
+  useBotGroupMemberSession,
+  type BotGroupMemberSessionSnapshot
+} from './bot-group-member-session'
 import type { MemberRead } from './use-bot-group-items'
 import {
   botGroupProgressTotals,
@@ -49,7 +57,186 @@ function taskLabel(card: BotProgressCard): string {
       : '暂无任务项'
 }
 
-function ProgressCard({ card }: { card: BotProgressCard }): React.JSX.Element {
+function MemberSessionDetails({
+  sessionId,
+  offline
+}: {
+  sessionId: string | undefined
+  offline: boolean
+}): React.JSX.Element | null {
+  const session = useBotGroupMemberSession(sessionId)
+  if (!sessionId) return null
+  const status = offline
+    ? { label: '专属会话 · 当前离线', tone: 'text-muted-foreground', dot: 'bg-muted-foreground/40' }
+    : !session
+      ? {
+          label: '专属会话 · 等待连接',
+          tone: 'text-muted-foreground',
+          dot: 'bg-muted-foreground/40'
+        }
+      : session.status === 'ready'
+        ? {
+            label: '专属会话持续中',
+            tone: 'text-emerald-700 dark:text-emerald-300',
+            dot: 'bg-emerald-500'
+          }
+        : session.status === 'error'
+          ? { label: '专属会话异常', tone: 'text-rose-700 dark:text-rose-300', dot: 'bg-rose-500' }
+          : {
+              label: '专属会话连接中',
+              tone: 'text-muted-foreground',
+              dot: 'bg-muted-foreground/40'
+            }
+  const model = session?.modelLabel ?? session?.context?.reportedModel
+  const context = session?.context ?? null
+  const compaction = session?.latestCompaction ?? null
+  return (
+    <div
+      data-bot-session-details={sessionId}
+      className="mt-1 space-y-0.5 rounded bg-muted/35 px-1.5 py-1 text-[11px] leading-4"
+    >
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', status.dot)} />
+        <span className={cn('shrink-0 font-medium', status.tone)}>{status.label}</span>
+        {model ? (
+          <span className="min-w-0 truncate text-muted-foreground" title={model}>
+            · {model}
+          </span>
+        ) : null}
+      </div>
+      {context ? (
+        <div
+          data-bot-session-context=""
+          className="flex flex-wrap items-baseline gap-x-1.5 text-muted-foreground"
+        >
+          <span>
+            上下文{context.estimated ? '约 ' : ' '}
+            {Math.round(context.percentage)}%
+          </span>
+          {context.usedTokens !== null && context.windowTokens !== null ? (
+            <span className="tabular-nums">
+              {formatContextTokenCount(context.usedTokens)} /{' '}
+              {formatContextTokenCount(context.windowTokens)} tokens
+            </span>
+          ) : null}
+          {context.estimated ? (
+            <span title="由上一次模型响应的真实 token 用量估算，不是压缩阈值">
+              · 按上次响应估算
+            </span>
+          ) : null}
+        </div>
+      ) : (
+        <div className="text-muted-foreground">上下文占用：等待底层上报</div>
+      )}
+      {context?.autoCompactAtTokens !== undefined ? (
+        <div data-bot-session-compact-threshold="" className="text-muted-foreground">
+          自动压缩阈值 {formatContextTokenCount(context.autoCompactAtTokens)} tokens · 底层上报
+        </div>
+      ) : null}
+      {session && session.compactions > 0 ? (
+        <div data-bot-session-compaction="" className="text-amber-700 dark:text-amber-300">
+          上下文已压缩{compaction ? ` · ${compactionSizeText(compaction) ?? '底层已确认'}` : ''}
+          {session.compactions > 1 ? ` · 共 ${session.compactions} 次` : ''}
+        </div>
+      ) : null}
+      {session?.canReset ? <MemberResetControl session={session} /> : null}
+    </div>
+  )
+}
+
+function MemberResetControl({
+  session
+}: {
+  session: BotGroupMemberSessionSnapshot
+}): React.JSX.Element {
+  const [confirming, setConfirming] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [result, setResult] = useState<string | null>(null)
+  if (session.busy) {
+    return (
+      <div className="pt-0.5 text-muted-foreground">
+        <button
+          type="button"
+          disabled
+          data-bot-session-reset=""
+          className="cursor-not-allowed opacity-60"
+        >
+          <RotateCcw aria-hidden className="mr-1 inline size-2.5" />
+          重置此 Bot 上下文
+        </button>
+        <span className="ml-1">当前正在工作，结束后可重置</span>
+      </div>
+    )
+  }
+  if (!confirming) {
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+        <button
+          type="button"
+          data-bot-session-reset=""
+          onClick={() => {
+            setResult(null)
+            setConfirming(true)
+          }}
+          className="inline-flex items-center gap-1 rounded border border-border/80 bg-background/70 px-1.5 py-0.5 text-[10px] text-foreground transition-colors hover:bg-background"
+        >
+          <RotateCcw aria-hidden className="size-2.5" />
+          重置此 Bot 上下文
+        </button>
+        {result ? (
+          <span role="status" className="text-muted-foreground">
+            {result}
+          </span>
+        ) : null}
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-1 pt-0.5" data-bot-session-reset-confirm="">
+      <p className="text-muted-foreground">
+        仅清空此 Bot 在当前协作组的上下文，不影响它在其他协作组的专属会话。
+      </p>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            setPending(true)
+            void resetBotGroupMemberContext(session.sessionId).then((outcome) => {
+              setPending(false)
+              if (outcome.accepted) {
+                setConfirming(false)
+                setResult('已请求底层重置上下文')
+              } else {
+                setConfirming(false)
+                setResult(outcome.error ?? '底层拒绝了重置请求')
+              }
+            })
+          }}
+          className="rounded border border-rose-500/40 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 hover:bg-rose-500/15 disabled:opacity-60 dark:text-rose-300"
+        >
+          {pending ? '正在请求…' : '确认重置上下文'}
+        </button>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => setConfirming(false)}
+          className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/5 disabled:opacity-60"
+        >
+          取消
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function ProgressCard({
+  card,
+  sessionId
+}: {
+  card: BotProgressCard
+  sessionId: string | undefined
+}): React.JSX.Element {
   const meta = STATUS_META[card.status]
   return (
     <li
@@ -101,6 +288,9 @@ function ProgressCard({ card }: { card: BotProgressCard }): React.JSX.Element {
           <span className="text-muted-foreground">{taskLabel(card)}</span>
         )}
       </div>
+      <div className="pl-3">
+        <MemberSessionDetails sessionId={sessionId} offline={card.status === 'offline'} />
+      </div>
       {card.completedTask ? (
         <div className="mt-0.5 flex min-w-0 items-start gap-1 pl-3 text-[11px] leading-4 text-muted-foreground">
           <Check aria-hidden className="mt-0.5 size-3 shrink-0 text-emerald-500" />
@@ -120,10 +310,12 @@ function ProgressCard({ card }: { card: BotProgressCard }): React.JSX.Element {
 /** Right-sidebar PoC: one live card per Bot with current work, completed and unfinished task counts. */
 export function BotGroupProgressBoard({
   members,
-  reads
+  reads,
+  group
 }: {
   members: readonly BotRecord[]
   reads: readonly MemberRead[]
+  group: BotGroupRecord
 }): React.JSX.Element | null {
   const cards = useMemo(
     () =>
@@ -169,9 +361,13 @@ export function BotGroupProgressBoard({
         任务合计 · 已完成 {totals.completed} · 未完成 {totals.unfinished}
       </div>
       <ul className="mt-2 space-y-1.5">
-        {cards.map((card) => (
-          <ProgressCard key={card.key} card={card} />
-        ))}
+        {cards.map((card) => {
+          const bot = members.find((member) => `${member.hostId}:${member.id}` === card.key)
+          const sessionId = bot
+            ? group.members.find((member) => member.botId === bot.id)?.sessionId
+            : undefined
+          return <ProgressCard key={card.key} card={card} sessionId={sessionId} />
+        })}
       </ul>
     </section>
   )

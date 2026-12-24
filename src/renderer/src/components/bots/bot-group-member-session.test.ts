@@ -1,0 +1,143 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { NativeChatMessage } from '../../../../shared/native-chat/native-chat-types'
+import type { SessionOptionDescriptor } from '../../../../shared/native-chat/input/native-chat-session-options'
+import { selectStructuredAgentContextUsage } from '../../../../shared/agent-session/conversation-context/structured-agent-session-context-usage'
+import { compactionSizeText, readBotGroupCompactions } from './bot-group-compaction'
+import {
+  buildBotGroupMemberSessionSnapshot,
+  registerBotGroupMemberSessionAction,
+  reportedMemberModel,
+  resetBotGroupMemberContext,
+  resetBotGroupMemberSessionStoreForTests
+} from './bot-group-member-session'
+
+afterEach(resetBotGroupMemberSessionStoreForTests)
+
+const modelOptions = (valueSource: string, withReported = false) =>
+  [
+    {
+      id: 'model',
+      valueSource,
+      kind: {
+        type: 'select',
+        currentValue: 'deepseek-v4',
+        ...(withReported ? { reportedValue: 'deepseek-v4' } : {}),
+        choices: [{ value: 'deepseek-v4', label: 'DeepSeek V4.1 Flash' }]
+      }
+    }
+  ] as unknown as SessionOptionDescriptor[]
+
+describe('reportedMemberModel', () => {
+  it('shows only a provider/applied current model label, never unknown or catalog-only values', () => {
+    expect(reportedMemberModel(modelOptions('reported'))).toBe('DeepSeek V4.1 Flash')
+    expect(reportedMemberModel(modelOptions('applied'))).toBe('DeepSeek V4.1 Flash')
+    expect(reportedMemberModel(modelOptions('unknown'))).toBeUndefined()
+    expect(reportedMemberModel(modelOptions('default'))).toBeUndefined()
+    expect(reportedMemberModel(modelOptions('unknown', true))).toBe('DeepSeek V4.1 Flash')
+  })
+})
+
+describe('readBotGroupCompactions', () => {
+  it('reads only explicit compaction notices and locates them after observable tool/reasoning steps', () => {
+    const messages = [
+      { id: 'r', role: 'reasoning', blocks: [{ type: 'text', text: 'thinking' }] },
+      { id: 't', role: 'tool', blocks: [{ type: 'tool-call', name: 'Read', input: {} }] },
+      {
+        id: 'notice',
+        role: 'assistant',
+        blocks: [
+          {
+            type: 'text',
+            presentation: 'compaction',
+            text: 'Context compacted',
+            compaction: { tokensBefore: 56800, tokensAfter: 21000 }
+          }
+        ]
+      },
+      { id: 'ordinary', role: 'assistant', blocks: [{ type: 'text', text: 'ordinary reply' }] }
+    ] as unknown as NativeChatMessage[]
+    const events = readBotGroupCompactions(messages)
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      key: 'notice:0',
+      afterObservableSteps: 2,
+      tokensBefore: 56800,
+      tokensAfter: 21000,
+      idle: false
+    })
+    expect(compactionSizeText(events[0]!)).toBe('56.8k → 21k tokens')
+    expect(compactionSizeText({ tokensBefore: null, tokensAfter: null })).toBeNull()
+  })
+})
+
+describe('member session snapshot', () => {
+  it('carries provider-reported model, context occupancy, explicit compaction threshold and reset capability', () => {
+    const usage = selectStructuredAgentContextUsage([], {
+      used: {
+        kind: 'report',
+        model: 'deepseek-v4',
+        usedTokens: 18600,
+        windowTokens: 128000,
+        percentage: 15,
+        autoCompactAtTokens: 102400,
+        categories: [],
+        capturedAt: 1
+      }
+    })!
+    const snapshot = buildBotGroupMemberSessionSnapshot({
+      sessionId: 'bot-group-member-a',
+      agent: 'dsh',
+      status: 'ready',
+      isWorking: false,
+      optionSnapshot: modelOptions('reported'),
+      contextUsage: usage,
+      messages: [],
+      conversationCommands: ['clear', 'compact'],
+      busy: false
+    })
+    expect(snapshot).toMatchObject({
+      modelLabel: 'DeepSeek V4.1 Flash',
+      context: {
+        usedTokens: 18600,
+        windowTokens: 128000,
+        percentage: 15,
+        estimated: false,
+        reportedModel: 'deepseek-v4',
+        autoCompactAtTokens: 102400
+      },
+      canReset: true,
+      busy: false
+    })
+    const noReport = buildBotGroupMemberSessionSnapshot({
+      sessionId: 's2',
+      agent: 'codex',
+      status: 'ready',
+      isWorking: false,
+      optionSnapshot: modelOptions('unknown'),
+      contextUsage: null,
+      messages: [],
+      busy: false
+    })
+    expect(noReport.modelLabel).toBeUndefined()
+    expect(noReport.context).toBeNull()
+    expect(noReport.context?.autoCompactAtTokens).toBeUndefined()
+    expect(noReport.canReset).toBe(false)
+  })
+})
+
+describe('explicit member context reset', () => {
+  it('invokes a registered provider action only when the user calls reset', async () => {
+    const action = vi.fn(async () => ({ accepted: true, error: null }))
+    registerBotGroupMemberSessionAction('session-a', action)
+    expect(action).not.toHaveBeenCalled()
+    await expect(resetBotGroupMemberContext('session-a')).resolves.toEqual({
+      accepted: true,
+      error: null
+    })
+    expect(action).toHaveBeenCalledTimes(1)
+    registerBotGroupMemberSessionAction('session-a', null)
+    await expect(resetBotGroupMemberContext('session-a')).resolves.toMatchObject({
+      accepted: false
+    })
+  })
+})
