@@ -85,7 +85,9 @@ function Sidebar({
   const sidebarBody = useAppStoreKey('sidebarBody', (s) =>
     setScoped ? 'workspaces' : (s ?? 'workspaces')
   )
-  const showAgentDashboard = !setScoped && settings?.experimentalAgentDashboardPopout === true
+  // Fork integration: our Bots/Agent Collaboration sidebar is the only Bots tree. Upstream's experimental
+  // Agent Dashboard mounts a second Bots/Home tree and duplicates the sidebar inside copied profiles.
+  const showAgentDashboard = false
   // Frozen per profile at first load: new profiles get no Workspace board entry point at all.
   const workspaceBoardAvailable = isWorkspaceBoardAvailable(settings)
   // With the experimental Activity Center and app rail on, Activity is an inbox opened from the rail; it mounts only while open.
