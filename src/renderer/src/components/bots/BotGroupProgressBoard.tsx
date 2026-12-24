@@ -83,11 +83,13 @@ function taskLabel(card: BotProgressCard): string {
 function MemberSessionDetails({
   sessionId,
   session,
-  offline
+  offline,
+  cardKey
 }: {
   sessionId: string | undefined
   session: BotGroupMemberSessionSnapshot | undefined
   offline: boolean
+  cardKey: string
 }): React.JSX.Element | null {
   if (!sessionId) return null
   const status = offline
@@ -129,7 +131,7 @@ function MemberSessionDetails({
         ) : null}
       </div>
       {session?.modelChoices?.length ? (
-        <MemberModelPicker session={session} cardKey={card.key} />
+        <MemberModelPicker session={session} cardKey={cardKey} />
       ) : null}
       {context ? (
         <div
@@ -748,6 +750,7 @@ function ProgressCard({
               sessionId={sessionId}
               session={session}
               offline={card.status === 'offline'}
+              cardKey={card.key}
             />
           </div>
           {card.completedTask ? (
