@@ -25,7 +25,8 @@ import {
   BotGroupTaskUpdate,
   BotGroupTaskStop,
   BotPublicCardSave,
-  BotGroupCardsMarkDelivered
+  BotGroupCardsMarkDelivered,
+  BotOutputFilesVerify
 } from '../../../../shared/bots/bot-group-collaboration'
 import {
   waitCollaboration,
@@ -38,6 +39,7 @@ import {
   savePublicCard,
   markCardsDelivered
 } from './bot-group-collaboration'
+import { verifyBotOutputFiles } from './bot-output-files'
 
 async function botGroups(runtime: OrcaRuntimeService) {
   return (await loadBotSubsystems()).runtimeBotGroups(runtime)
@@ -236,6 +238,19 @@ export const BOT_GROUP_METHODS = [
         params.since,
         params.timeoutMs ?? 10000
       )
+    }
+  }),
+  defineMethod({
+    name: 'bots.outputFiles.verify',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotOutputFilesVerify,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      groups.store.get(params.groupId)
+      return { files: verifyBotOutputFiles(params) }
     }
   }),
   defineMethod({

@@ -27,6 +27,7 @@ import {
   botGroupSavedTurnStatus,
   botGroupTurnHasSavedEnd,
   readBotGroupDisplayTurn,
+  type BotGroup,
   type BotGroupMessage,
   type BotGroupTurn as Turn,
   withBotGroupTurnAnswer
@@ -58,11 +59,14 @@ import { useBotGroupOutputCollapsed } from './bot-group-collapsed-output'
 import { summarizeBotGroupOutput } from './bot-group-output-summary'
 import { humanizeBotFileSizeMessages } from './bot-readable-file-sizes'
 import { readBotGroupCompactions } from './bot-group-compaction'
-import { extractBotOutputFiles } from './bot-output-files'
+import { extractBotOutputFileHints, extractBotOutputFiles } from './bot-output-files'
+import { useVerifiedBotOutputFiles } from './use-verified-bot-output-files'
 import { BotGroupOutputFiles } from './BotGroupOutputFiles'
 const noItems: never[] = []
 
 type BotGroupTurnProps = {
+  /** Full room record used for owner-scoped backend verification calls. */
+  group?: BotGroup
   /** The group's host, which runs its members. */
   hostId: ExecutionHostId
   groupId?: string
@@ -103,6 +107,7 @@ export const BotGroupTurn = memo(function BotGroupTurn({
 })
 
 const BotGroupTurnContent = memo(function BotGroupTurnContent({
+  group,
   hostId,
   groupId,
   threadId,
@@ -286,10 +291,26 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
   const rows = useMemo(() => projectRows(slots), [projectRows, slots])
   const canCollapseOutput = rows.length > 0
   const compactions = useMemo(() => readBotGroupCompactions(messages), [messages])
-  const outputFiles = useMemo(
+  const outputCandidates = useMemo(
     () => extractBotOutputFiles(messages, turn.reply ?? turn.answer ?? ''),
     [messages, turn.reply, turn.answer]
   )
+  const outputHints = useMemo(() => extractBotOutputFileHints(messages), [messages])
+  const outputBaseDirectories = useMemo(() => {
+    const directories = [
+      files?.fileLinkContext.pathBase,
+      files?.fileLinkContext.worktreePath,
+      files?.runtimeContext.worktreePath
+    ].filter((value): value is string => Boolean(value))
+    return [...new Set(directories)]
+  }, [files])
+  const outputFiles = useVerifiedBotOutputFiles({
+    group,
+    candidates: outputCandidates,
+    hints: outputHints,
+    baseDirectories: outputBaseDirectories,
+    working
+  })
   const outputSummary = useMemo(
     () => ({
       ...summarizeBotGroupOutput(messages, turn.reply ?? turn.answer ?? ''),

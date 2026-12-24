@@ -348,6 +348,7 @@ export function BotGroupChat({
                   ) : (
                     <BotGroupMessageList
                       messages={visibleMessages}
+                      group={data.group}
                       hostId={data.group.hostId}
                       groupId={data.group.id}
                       threadId={threadId}
