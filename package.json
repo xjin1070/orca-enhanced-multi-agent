@@ -1,7 +1,7 @@
 {
-  "name": "orca",
+  "name": "orca-enhanced-multi-agent",
   "version": "1.4.214",
-  "description": "Next-gen IDE for parallel agentic development",
+  "description": "Orca Enhanced - Multi-Agent Collaboration: community fork adding integrated Bot groups, workflow modes and Agent collaboration controls.",
   "homepage": "https://github.com/stablyai/orca",
   "author": "stablyai",
   "bin": {
@@ -437,6 +437,11 @@
   },
   "packageManager": "pnpm@12.18.0+sha512.9d7882d5dc82147ecfc4e062aa34834e0ad0296710a1837a1115ae012127d36b7109e321ac1598a1dd0a65597681b1e99917e12ed0d749eae91187943363beb3",
   "desktopName": "orca-ide.desktop",
+  "forkName": {
+    "zh": "Orca-增强版-多agent协作",
+    "en": "Orca Enhanced - Multi-Agent Collaboration"
+  },
+  "productName": "Orca Enhanced - Multi-Agent Collaboration",
   "reactDoctor": {
     "ignore": {
       "overrides": [

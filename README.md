@@ -1,6 +1,10 @@
 <h1 align="center">
-  <a href="https://orca.dev"><img src="resources/build/icon.png" alt="Orca" width="64" valign="middle" /></a> Orca
+  <a href="https://github.com/xjin1070/orca-enhanced-multi-agent"><img src="resources/build/icon.png" alt="Orca Enhanced - Multi-Agent Collaboration" width="64" valign="middle" /></a> Orca-增强版-多agent协作
 </h1>
+
+<p align="center"><strong>English name:</strong> Orca Enhanced - Multi-Agent Collaboration</p>
+
+> Community-enhanced fork of [StablyAI Orca](https://github.com/stablyai/orca). This repository includes the complete upstream source on branch `poc/bot-group-enhanced`, plus the fork's Agent collaboration features. Original project attribution and license are preserved.
 
 <p align="center">
   <a href="https://github.com/stablyai/orca"><img src="https://img.shields.io/github/stars/stablyai/orca?style=flat&amp;label=%E2%98%85&amp;color=08C" alt="GitHub stars" /></a>
