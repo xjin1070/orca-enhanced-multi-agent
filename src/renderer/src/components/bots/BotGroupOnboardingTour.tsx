@@ -33,6 +33,13 @@ export const BOT_GROUP_ONBOARDING_STEPS: readonly BotGroupOnboardingStep[] = [
     tip: '教程只介绍界面，不会替你发送消息或改动任何任务。'
   },
   {
+    id: 'workflow',
+    title: '顶部：选择运行模式',
+    body: '可选择自由讨论、主 Agent 统筹、成员自主认领或并行评比；主 Agent 模式会显示负责人选择器和醒目徽标。输入框上方的动作按钮会随模式变成「发送给主 Agent」「发布到任务池」或「发起并行评比」。',
+    tip: '当前为实验性工作流引导：消息会附带对应协作约定，右侧显示分配任务与活动状态，但尚未实现后端持久任务锁和文件隔离。',
+    target: 'workflow-mode'
+  },
+  {
     id: 'sidebar',
     title: '左侧：先选协作组',
     body: 'Bots 下面分为「单个 Bot」和「Agent 协作」。点击分区标题可以独立折叠；点「+」可以新建协作组或 Bot。',

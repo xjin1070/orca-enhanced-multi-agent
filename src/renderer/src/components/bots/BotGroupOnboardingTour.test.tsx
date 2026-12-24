@@ -40,7 +40,10 @@ describe('BotGroupOnboardingTour', () => {
   it('supports going back, skipping and replaying from the help button event', () => {
     render(<BotGroupOnboardingTour enabled />)
     fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    expect(screen.getByRole('heading', { name: '顶部：选择运行模式' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
     expect(screen.getByRole('heading', { name: '左侧：先选协作组' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '上一步' }))
     fireEvent.click(screen.getByRole('button', { name: '上一步' }))
     expect(screen.getByRole('heading', { name: '欢迎使用 Agent 协作' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '跳过教程' }))
@@ -55,6 +58,7 @@ describe('BotGroupOnboardingTour', () => {
     expect(seeded.queryByRole('dialog')).toBeNull()
     const anchors = BOT_GROUP_ONBOARDING_STEPS.flatMap((step) => (step.target ? [step.target] : []))
     expect(anchors).toEqual([
+      'workflow-mode',
       'sidebar-groups',
       'output-filter',
       'trace-mode',

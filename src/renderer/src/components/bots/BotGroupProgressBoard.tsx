@@ -6,6 +6,12 @@ import type { Bot as BotRecord } from '../../../../shared/bot-types'
 import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-group'
 import { formatContextTokenCount } from '../../../../shared/native-chat/native-chat-context-usage-summary'
 import { compactionSizeText } from './bot-group-compaction'
+import {
+  BOT_GROUP_ASSIGNMENT_STATUS_LABELS,
+  BOT_GROUP_WORKFLOW_LABELS,
+  useBotGroupWorkflow,
+  type BotGroupWorkflowAssignment
+} from './bot-group-workflow'
 import { openBotGroupOnboardingTour } from './bot-group-onboarding-state'
 import {
   ALL_AGENT_PROGRESS_VIEW_KEY,
@@ -302,12 +308,55 @@ function ProgressViewModeControl({
   )
 }
 
+function MemberAssignmentLine({
+  assignment,
+  waitingForLead
+}: {
+  assignment: BotGroupWorkflowAssignment | undefined
+  waitingForLead: boolean
+}): React.JSX.Element | null {
+  if (!assignment) {
+    return waitingForLead ? (
+      <div
+        data-bot-assignment="waiting"
+        className="mt-1 pl-3 text-[11px] leading-4 text-muted-foreground"
+      >
+        分配任务：等待主 Agent 分配
+      </div>
+    ) : null
+  }
+  return (
+    <div
+      data-bot-assignment={assignment.status}
+      className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 pl-3 text-[11px] leading-4"
+    >
+      <span className="shrink-0 text-muted-foreground">分配任务</span>
+      <span className="min-w-0 flex-1 truncate text-foreground" title={assignment.title}>
+        {assignment.title}
+      </span>
+      <span
+        className={cn(
+          'shrink-0 rounded px-1 py-px text-[9px] font-medium',
+          assignment.status === 'running'
+            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+            : assignment.status === 'finished'
+              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+              : 'bg-muted text-muted-foreground'
+        )}
+      >
+        {BOT_GROUP_ASSIGNMENT_STATUS_LABELS[assignment.status]}
+      </span>
+    </div>
+  )
+}
 function CompactProgressSummary({
   card,
-  session
+  session,
+  assignment
 }: {
   card: BotProgressCard
   session: BotGroupMemberSessionSnapshot | undefined
+  assignment: BotGroupWorkflowAssignment | undefined
 }): React.JSX.Element {
   const context = session?.context ?? null
   return (
@@ -329,6 +378,11 @@ function CompactProgressSummary({
           · 已压缩{session.compactions > 1 ? ` ${session.compactions} 次` : ''}
         </span>
       ) : null}
+      {assignment ? (
+        <span data-bot-assignment={assignment.status} className="w-full truncate">
+          · {assignment.title}（{BOT_GROUP_ASSIGNMENT_STATUS_LABELS[assignment.status]}）
+        </span>
+      ) : null}
     </div>
   )
 }
@@ -336,12 +390,18 @@ function ProgressCard({
   card,
   sessionId,
   viewMode,
-  onViewModeChange
+  onViewModeChange,
+  isLead,
+  assignment,
+  waitingForLead
 }: {
   card: BotProgressCard
   sessionId: string | undefined
   viewMode: BotProgressViewMode
   onViewModeChange: (mode: BotProgressViewMode) => void
+  isLead: boolean
+  assignment: BotGroupWorkflowAssignment | undefined
+  waitingForLead: boolean
 }): React.JSX.Element {
   const meta = STATUS_META[card.status]
   const session = useBotGroupMemberSession(sessionId)
@@ -364,6 +424,14 @@ function ProgressCard({
         >
           {card.name}
         </span>
+        {isLead ? (
+          <span
+            data-bot-lead-badge=""
+            className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold leading-3 text-amber-700 dark:text-amber-300"
+          >
+            主 Agent
+          </span>
+        ) : null}
         <ProgressViewModeControl name={card.name} mode={viewMode} onChange={onViewModeChange} />
         <span
           className={cn(
@@ -375,7 +443,7 @@ function ProgressCard({
         </span>
       </div>
       {viewMode === 'collapsed' ? null : viewMode === 'compact' ? (
-        <CompactProgressSummary card={card} session={session} />
+        <CompactProgressSummary card={card} session={session} assignment={assignment} />
       ) : (
         <>
           <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 pl-3 text-[11px] leading-4 text-muted-foreground">
@@ -389,6 +457,7 @@ function ProgressCard({
               </span>
             ) : null}
           </div>
+          <MemberAssignmentLine assignment={assignment} waitingForLead={waitingForLead} />
           <div className="mt-1 flex min-w-0 items-start gap-1 pl-3 text-[11px] leading-4">
             {card.currentTask ? (
               <>
@@ -456,6 +525,7 @@ export function BotGroupProgressBoard({
       ),
     [members, reads]
   )
+  const workflow = useBotGroupWorkflow(group.id)
   const [viewModes, setViewModes] = useState(() => readBotProgressViewModes())
   const changeViewMode = useCallback((cardKey: string, mode: BotProgressViewMode): void => {
     setViewModes((current) => {
@@ -526,6 +596,17 @@ export function BotGroupProgressBoard({
       </div>
       <div className="mt-0.5 pl-[22px] text-[11px] text-muted-foreground">
         任务合计 · 已完成 {totals.completed} · 未完成 {totals.unfinished}
+        {workflow && workflow.config.mode !== 'discuss' ? (
+          <span
+            data-bot-workflow-active={workflow.config.mode}
+            className="ml-1 text-amber-700 dark:text-amber-300"
+          >
+            · {BOT_GROUP_WORKFLOW_LABELS[workflow.config.mode]}
+            {workflow.config.mode === 'lead' && workflow.config.leadBotId
+              ? `（主 Agent：${members.find((member) => member.id === workflow.config.leadBotId)?.name ?? '未选择'}）`
+              : ''}
+          </span>
+        ) : null}
       </div>
       <ul className="mt-2 space-y-1.5">
         {cards.map((card) => {
@@ -540,6 +621,11 @@ export function BotGroupProgressBoard({
               sessionId={sessionId}
               viewMode={progressViewModeFor(viewModes, card.key)}
               onViewModeChange={(mode) => changeViewMode(card.key, mode)}
+              isLead={workflow?.config.mode === 'lead' && workflow.config.leadBotId === bot?.id}
+              assignment={bot ? workflow?.assignments[bot.id] : undefined}
+              waitingForLead={
+                workflow?.config.mode === 'lead' && workflow.config.leadBotId !== bot?.id
+              }
             />
           )
         })}

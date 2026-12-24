@@ -1,0 +1,114 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Bot } from '../../../../shared/bot-types'
+import { BotGroupWorkflowActionBar } from './BotGroupWorkflowActionBar'
+import {
+  botGroupWorkflowState,
+  recordBotGroupWorkflowDispatch,
+  reconcileBotGroupWorkflow,
+  resetBotGroupWorkflowStoreForTests,
+  setBotGroupLeadAgent,
+  setBotGroupWorkflowMode,
+  workflowOutgoingText
+} from './bot-group-workflow'
+
+afterEach(() => {
+  cleanup()
+  window.localStorage.clear()
+  resetBotGroupWorkflowStoreForTests()
+})
+
+const names = { ds: 'DS', codex: 'Codex', claude: 'Claudebot' }
+describe('prototype Agent Collaboration workflow modes', () => {
+  it('defaults to discuss, persists modes, annotates prompts and seeds only the lead for coordinator mode', () => {
+    expect(botGroupWorkflowState('g').config).toEqual({ mode: 'discuss', leadBotId: null })
+    expect(workflowOutgoingText({ mode: 'discuss', leadBotId: null }, names, 'hello')).toBe('hello')
+    setBotGroupWorkflowMode('g', 'lead', 'ds')
+    expect(botGroupWorkflowState('g').config).toEqual({ mode: 'lead', leadBotId: 'ds' })
+    expect(workflowOutgoingText(botGroupWorkflowState('g').config, names, '写论文')).toContain(
+      '@DS〔主 Agent 统筹〕'
+    )
+    recordBotGroupWorkflowDispatch(
+      'g',
+      botGroupWorkflowState('g').config,
+      ['ds', 'codex', 'claude'],
+      '写论文'
+    )
+    const task = botGroupWorkflowState('g').assignments.ds!
+    expect(task).toMatchObject({ title: '统筹：写论文', status: 'pending' })
+    expect(Object.keys(botGroupWorkflowState('g').assignments)).toEqual(['ds'])
+    reconcileBotGroupWorkflow('g', new Map([['ds', true]]))
+    expect(botGroupWorkflowState('g').assignments.ds?.status).toBe('running')
+    reconcileBotGroupWorkflow('g', new Map([['ds', false]]))
+    expect(botGroupWorkflowState('g').assignments.ds?.status).toBe('finished')
+    setBotGroupLeadAgent('g', 'codex')
+    expect(botGroupWorkflowState('g').config.leadBotId).toBe('codex')
+    expect(botGroupWorkflowState('g').assignments).toEqual({})
+  })
+
+  it('publishes claim tasks to every member, gives every arena candidate the same brief and ignores commands', () => {
+    setBotGroupWorkflowMode('claim-room', 'claim')
+    expect(
+      workflowOutgoingText(botGroupWorkflowState('claim-room').config, names, '做设计')
+    ).toContain('@everyone〔成员自主认领〕')
+    recordBotGroupWorkflowDispatch(
+      'claim-room',
+      botGroupWorkflowState('claim-room').config,
+      ['ds', 'codex'],
+      '做设计'
+    )
+    expect(
+      Object.values(botGroupWorkflowState('claim-room').assignments).map((task) => task.title)
+    ).toEqual(['待认领：做设计', '待认领：做设计'])
+    setBotGroupWorkflowMode('claim-room', 'arena')
+    expect(
+      workflowOutgoingText(botGroupWorkflowState('claim-room').config, names, '做设计')
+    ).toContain('@everyone〔并行评比〕')
+    recordBotGroupWorkflowDispatch(
+      'claim-room',
+      botGroupWorkflowState('claim-room').config,
+      ['ds', 'codex'],
+      '做设计'
+    )
+    expect(
+      Object.values(botGroupWorkflowState('claim-room').assignments).map((task) => task.title)
+    ).toEqual(['独立方案：做设计', '独立方案：做设计'])
+    expect(
+      workflowOutgoingText(botGroupWorkflowState('claim-room').config, names, '/compact')
+    ).toBe('/compact')
+  })
+
+  it('changes the bottom action label per mode and submits through the native composer path', () => {
+    const group = {
+      id: 'g',
+      hostId: 'local',
+      members: [{ botId: 'ds' }, { botId: 'codex' }]
+    } as unknown as Parameters<typeof BotGroupWorkflowActionBar>[0]['group']
+    const members = [
+      { id: 'ds', hostId: 'local', name: 'DS' },
+      { id: 'codex', hostId: 'local', name: 'Codex' }
+    ] as unknown as Bot[]
+    const onSubmit = vi.fn()
+    const view = render(
+      <BotGroupWorkflowActionBar group={group} members={members} onSubmit={onSubmit} />
+    )
+    expect(screen.getByRole('button', { name: '发送到群聊' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '发送到群聊' }))
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    setBotGroupWorkflowMode('g', 'lead', null)
+    view.rerender(<BotGroupWorkflowActionBar group={group} members={members} onSubmit={onSubmit} />)
+    expect(screen.getByRole('button', { name: '先选择主 Agent' }).hasAttribute('disabled')).toBe(
+      true
+    )
+    setBotGroupLeadAgent('g', 'ds')
+    view.rerender(<BotGroupWorkflowActionBar group={group} members={members} onSubmit={onSubmit} />)
+    expect(screen.getByRole('button', { name: '发送给主 Agent' })).toBeTruthy()
+    setBotGroupWorkflowMode('g', 'claim')
+    view.rerender(<BotGroupWorkflowActionBar group={group} members={members} onSubmit={onSubmit} />)
+    expect(screen.getByRole('button', { name: '发布到任务池' })).toBeTruthy()
+    setBotGroupWorkflowMode('g', 'arena')
+    view.rerender(<BotGroupWorkflowActionBar group={group} members={members} onSubmit={onSubmit} />)
+    expect(screen.getByRole('button', { name: '发起并行评比' })).toBeTruthy()
+  })
+})
