@@ -1,6 +1,8 @@
 export const BOT_PROGRESS_VIEW_MODES = ['collapsed', 'compact', 'detailed'] as const
 export type BotProgressViewMode = (typeof BOT_PROGRESS_VIEW_MODES)[number]
 export const DEFAULT_BOT_PROGRESS_VIEW_MODE: BotProgressViewMode = 'detailed'
+/** Fallback preference set by the panel-wide control; a member's own choice overrides it. */
+export const ALL_AGENT_PROGRESS_VIEW_KEY = '*'
 
 // Per-renderer-profile preference: every member card remembers its own display mode.
 const STORAGE_KEY = 'agftk.qkznjcooxw.tkzqrvk-aqx-v2'
@@ -38,5 +40,22 @@ export function progressViewModeFor(
   modes: Readonly<Record<string, BotProgressViewMode>>,
   cardKey: string
 ): BotProgressViewMode {
-  return modes[cardKey] ?? DEFAULT_BOT_PROGRESS_VIEW_MODE
+  return modes[cardKey] ?? modes[ALL_AGENT_PROGRESS_VIEW_KEY] ?? DEFAULT_BOT_PROGRESS_VIEW_MODE
+}
+
+/** The checked panel-wide mode only when every visible Agent currently uses it; null means mixed. */
+export function unifiedBotProgressViewMode(
+  modes: Readonly<Record<string, BotProgressViewMode>>,
+  cardKeys: readonly string[]
+): BotProgressViewMode | null {
+  if (cardKeys.length === 0) return null
+  const first = progressViewModeFor(modes, cardKeys[0]!)
+  return cardKeys.every((key) => progressViewModeFor(modes, key) === first) ? first : null
+}
+
+/** Apply one mode to every Agent now and to members that join later, clearing individual overrides. */
+export function allAgentsProgressViewMode(
+  mode: BotProgressViewMode
+): Record<string, BotProgressViewMode> {
+  return { [ALL_AGENT_PROGRESS_VIEW_KEY]: mode }
 }
