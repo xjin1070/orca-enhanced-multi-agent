@@ -34,6 +34,7 @@ import { NativeChatTranscriptViewport } from '../native-chat/NativeChatTranscrip
 import { NativeChatDock, NativeChatDockTranscript } from '../native-chat/pane/dock/NativeChatDock'
 import { useNativeChatSurface } from '../native-chat/use-native-chat-surface'
 import { BotGroupChatHeader } from './BotGroupChatHeader'
+import { BotGroupOnboardingTour } from './BotGroupOnboardingTour'
 import { filterBotGroupOutputs } from './bot-group-output-filter'
 import { NativeChatSurface, NativeChatSurfaceFindBar } from '../native-chat/NativeChatSurface'
 import { useBotGroupLinkContextFor, type BotGroupRoomLinks } from './use-bot-group-room-links'
@@ -274,6 +275,7 @@ export function BotGroupChat({
               />
             ))
           : null}
+        <BotGroupOnboardingTour enabled={Boolean(group && roomName && !surface.find.isOpen)} />
         {group && roomName && !surface.find.isOpen && (messages.length > 0 || pendingRow) ? (
           <BotGroupChatHeader
             group={group}

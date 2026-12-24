@@ -411,6 +411,7 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
                     }
                     title={outputCollapsed ? '展开完整输出' : '收起输出'}
                     aria-expanded={!outputCollapsed}
+                    data-bot-tour="collapse-toggle"
                     onClick={toggleOutputCollapsed}
                   >
                     {outputCollapsed ? (

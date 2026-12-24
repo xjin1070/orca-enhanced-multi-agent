@@ -19,6 +19,7 @@ export function BotGroupOutputFiles({
       role="group"
       aria-label="本条输出提到的文件"
       data-bot-group-output-files=""
+      data-bot-tour="output-files"
       className="flex flex-wrap items-center gap-2 pt-1"
     >
       <span className="flex w-full items-center gap-1 text-[11px] font-medium text-muted-foreground">

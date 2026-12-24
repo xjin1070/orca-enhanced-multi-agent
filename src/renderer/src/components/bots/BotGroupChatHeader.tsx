@@ -46,6 +46,7 @@ export function BotGroupChatHeader({
           role="toolbar"
           aria-label="筛选 Bot 输出"
           data-bot-group-output-filter=""
+          data-bot-tour="output-filter"
           className="flex min-w-0 items-center gap-1 overflow-x-auto pb-0.5"
         >
           <span className="shrink-0 pl-1 pr-0.5 text-[10px] text-muted-foreground">只看</span>

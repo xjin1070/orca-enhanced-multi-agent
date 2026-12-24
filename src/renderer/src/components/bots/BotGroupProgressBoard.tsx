@@ -6,6 +6,7 @@ import type { Bot as BotRecord } from '../../../../shared/bot-types'
 import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-group'
 import { formatContextTokenCount } from '../../../../shared/native-chat/native-chat-context-usage-summary'
 import { compactionSizeText } from './bot-group-compaction'
+import { openBotGroupOnboardingTour } from './bot-group-onboarding-state'
 import {
   BOT_PROGRESS_VIEW_MODES,
   progressViewModeFor,
@@ -167,6 +168,7 @@ function MemberResetControl({
           type="button"
           disabled
           data-bot-session-reset=""
+          data-bot-tour="session-reset"
           className="cursor-not-allowed opacity-60"
         >
           <RotateCcw aria-hidden className="mr-1 inline size-2.5" />
@@ -182,6 +184,7 @@ function MemberResetControl({
         <button
           type="button"
           data-bot-session-reset=""
+          data-bot-tour="session-reset"
           onClick={() => {
             setResult(null)
             setConfirming(true)
@@ -264,6 +267,7 @@ function ProgressViewModeControl({
       role="group"
       aria-label={`${name} 的显示方式`}
       data-bot-progress-view-control={mode}
+      data-bot-tour="card-view"
       className="flex shrink-0 items-center rounded-md bg-muted/70 p-0.5"
     >
       {BOT_PROGRESS_VIEW_MODES.map((option) => {
@@ -460,11 +464,22 @@ export function BotGroupProgressBoard({
     <section
       aria-label="Agent 协作实时进度"
       data-bot-group-progress-board=""
+      data-bot-tour="progress-board"
       className="rounded-lg border border-border/70 bg-muted/30 p-2.5"
     >
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
         <Bot aria-hidden className="size-3.5 text-muted-foreground" />
         <h3 className="text-xs font-semibold text-foreground">Agent 协作</h3>
+        <button
+          type="button"
+          aria-label="打开 Agent 协作新手教程"
+          title="新手教程：认识 Agent 协作"
+          data-bot-tour="tour-help"
+          onClick={() => openBotGroupOnboardingTour()}
+          className="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-border/80 text-[10px] font-semibold leading-none text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
+        >
+          ?
+        </button>
         <span className="text-[11px] text-muted-foreground">
           {totals.working > 0 ? `${totals.working} 个工作中` : '暂无进行中'}
         </span>

@@ -26,6 +26,7 @@ export function BotSidebarSubsectionLabel({
       aria-label={`${label}（${count}）${collapsed ? '，已折叠' : '，已展开'}`}
       title={collapsed ? `展开${label}` : `折叠${label}`}
       data-bot-sidebar-subsection={kind}
+      data-bot-tour={kind === 'groups' ? 'sidebar-groups' : 'sidebar-bots'}
       data-collapsed={collapsed ? '' : undefined}
       onClick={onToggle}
       className={cn(
