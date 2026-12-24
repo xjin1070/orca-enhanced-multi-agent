@@ -251,6 +251,61 @@ describe('BotGroupProgressBoard', () => {
         ?.getAttribute('data-bot-progress-all-view-control')
     ).toBe('compact')
   })
+
+  it('adapts a card-body click to detailed vs the saved base mode, restoring compact/collapsed/detailed exactly on the next click', () => {
+    publishBotGroupMemberSession({
+      sessionId: 'session-a',
+      agent: 'dsh',
+      status: 'ready',
+      isWorking: false,
+      modelLabel: 'DeepSeek V4.1 Flash',
+      context: { usedTokens: 100, windowTokens: 1000, percentage: 10, estimated: false },
+      compactions: 0,
+      latestCompaction: null,
+      canReset: true,
+      busy: false
+    })
+    const reads = [read(alice, {}), read(bob, {})]
+    const group = {
+      members: [
+        { botId: 'a', sessionId: 'session-a' },
+        { botId: 'b', sessionId: 'session-b' }
+      ]
+    } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
+    const view = render(
+      <BotGroupProgressBoard members={[alice, bob]} reads={reads} group={group} />
+    )
+    const card = () =>
+      view.container.querySelector('[data-bot-progress-key="local:a"]') as HTMLElement
+    const mode = () => card().getAttribute('data-bot-progress-view')
+    // Base detailed: click folds; second click restores detailed.
+    fireEvent.click(card())
+    expect(mode()).toBe('collapsed')
+    fireEvent.click(card())
+    expect(mode()).toBe('detailed')
+    // Reset controls are interactive children and must not trigger folding.
+    fireEvent.click(screen.getByRole('button', { name: /重置此 Bot 上下文/ }))
+    expect(card().querySelector('[data-bot-session-reset-confirm]')).toBeTruthy()
+    expect(mode()).toBe('detailed')
+    // Base compact: one click gives detailed, next restores compact; saved preference never becomes detailed.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Alice：精简' })[0]!)
+    expect(mode()).toBe('compact')
+    expect(readBotProgressViewModes()).toEqual({ 'local:a': 'compact' })
+    fireEvent.click(card())
+    expect(mode()).toBe('detailed')
+    expect(readBotProgressViewModes()).toEqual({ 'local:a': 'compact' })
+    fireEvent.click(card())
+    expect(mode()).toBe('compact')
+    expect(readBotProgressViewModes()).toEqual({ 'local:a': 'compact' })
+    // Base collapsed: click opens detailed, next returns to collapsed.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Alice：折叠' })[0]!)
+    expect(mode()).toBe('collapsed')
+    fireEvent.click(card())
+    expect(mode()).toBe('detailed')
+    fireEvent.click(card())
+    expect(mode()).toBe('collapsed')
+    expect(readBotProgressViewModes()).toEqual({ 'local:a': 'collapsed' })
+  })
 })
 
 describe('bot progress view preference storage', () => {

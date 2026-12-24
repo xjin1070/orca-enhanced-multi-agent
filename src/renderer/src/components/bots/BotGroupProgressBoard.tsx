@@ -16,8 +16,10 @@ import { openBotGroupOnboardingTour } from './bot-group-onboarding-state'
 import {
   ALL_AGENT_PROGRESS_VIEW_KEY,
   BOT_PROGRESS_VIEW_MODES,
+  adaptiveProgressViewMode,
   allAgentsProgressViewMode,
   progressViewModeFor,
+  toggledAdaptiveProgressView,
   readBotProgressViewModes,
   unifiedBotProgressViewMode,
   writeBotProgressViewModes,
@@ -172,7 +174,7 @@ function MemberResetControl({
   const [result, setResult] = useState<string | null>(null)
   if (session.busy) {
     return (
-      <div className="pt-0.5 text-muted-foreground">
+      <div className="pt-0.5 text-muted-foreground" data-bot-progress-interactive="">
         <button
           type="button"
           disabled
@@ -189,7 +191,7 @@ function MemberResetControl({
   }
   if (!confirming) {
     return (
-      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+      <div className="flex flex-wrap items-center gap-1.5 pt-0.5" data-bot-progress-interactive="">
         <button
           type="button"
           data-bot-session-reset=""
@@ -212,7 +214,11 @@ function MemberResetControl({
     )
   }
   return (
-    <div className="space-y-1 pt-0.5" data-bot-session-reset-confirm="">
+    <div
+      className="space-y-1 pt-0.5"
+      data-bot-progress-interactive=""
+      data-bot-session-reset-confirm=""
+    >
       <p className="text-muted-foreground">
         仅清空此 Bot 在当前协作组的上下文，不影响它在其他协作组的专属会话。
       </p>
@@ -391,6 +397,7 @@ function ProgressCard({
   sessionId,
   viewMode,
   onViewModeChange,
+  onAdaptiveToggle,
   isLead,
   assignment,
   waitingForLead
@@ -399,6 +406,7 @@ function ProgressCard({
   sessionId: string | undefined
   viewMode: BotProgressViewMode
   onViewModeChange: (mode: BotProgressViewMode) => void
+  onAdaptiveToggle: () => void
   isLead: boolean
   assignment: BotGroupWorkflowAssignment | undefined
   waitingForLead: boolean
@@ -410,7 +418,25 @@ function ProgressCard({
       data-bot-progress={card.status}
       data-bot-progress-key={card.key}
       data-bot-progress-view={viewMode}
-      className="rounded-md border border-border/60 bg-background/60 px-2 py-1.5"
+      tabIndex={0}
+      title="点击卡片区域切换详细与原设置"
+      onClick={(event) => {
+        if (
+          (event.target as Element).closest(
+            'button,a,input,select,textarea,label,[data-bot-progress-interactive]'
+          )
+        )
+          return
+        onAdaptiveToggle()
+      }}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onAdaptiveToggle()
+        }
+      }}
+      className="cursor-pointer rounded-md border border-border/60 bg-background/60 px-2 py-1.5 transition-colors hover:border-border focus-visible:outline-2 focus-visible:outline-amber-500"
     >
       <div className="flex min-w-0 items-center gap-1.5">
         {card.status === 'working' ? (
@@ -527,15 +553,46 @@ export function BotGroupProgressBoard({
   )
   const workflow = useBotGroupWorkflow(group.id)
   const [viewModes, setViewModes] = useState(() => readBotProgressViewModes())
-  const changeViewMode = useCallback((cardKey: string, mode: BotProgressViewMode): void => {
-    setViewModes((current) => {
-      if (progressViewModeFor(current, cardKey) === mode) return current
-      const next = { ...current, [cardKey]: mode }
-      writeBotProgressViewModes(next)
+  const [adaptiveOverrides, setAdaptiveOverrides] = useState<
+    Readonly<Record<string, BotProgressViewMode>>
+  >({})
+  const clearAdaptiveOverride = useCallback((cardKey: string): void => {
+    setAdaptiveOverrides((current) => {
+      if (!(cardKey in current)) return current
+      const next = { ...current }
+      delete next[cardKey]
       return next
     })
   }, [])
+  const toggleAdaptive = useCallback(
+    (cardKey: string): void => {
+      setAdaptiveOverrides((current) => {
+        const base = progressViewModeFor(viewModes, cardKey)
+        const nextMode = toggledAdaptiveProgressView(base, current[cardKey])
+        if (nextMode === undefined) {
+          const next = { ...current }
+          delete next[cardKey]
+          return next
+        }
+        return { ...current, [cardKey]: nextMode }
+      })
+    },
+    [viewModes]
+  )
+  const changeViewMode = useCallback(
+    (cardKey: string, mode: BotProgressViewMode): void => {
+      clearAdaptiveOverride(cardKey)
+      setViewModes((current) => {
+        if (progressViewModeFor(current, cardKey) === mode) return current
+        const next = { ...current, [cardKey]: mode }
+        writeBotProgressViewModes(next)
+        return next
+      })
+    },
+    [clearAdaptiveOverride]
+  )
   const changeAllViewModes = useCallback((mode: BotProgressViewMode): void => {
+    setAdaptiveOverrides({})
     setViewModes((current) => {
       if (
         current[ALL_AGENT_PROGRESS_VIEW_KEY] === mode &&
@@ -619,8 +676,12 @@ export function BotGroupProgressBoard({
               key={card.key}
               card={card}
               sessionId={sessionId}
-              viewMode={progressViewModeFor(viewModes, card.key)}
+              viewMode={adaptiveProgressViewMode(
+                progressViewModeFor(viewModes, card.key),
+                adaptiveOverrides[card.key]
+              )}
               onViewModeChange={(mode) => changeViewMode(card.key, mode)}
+              onAdaptiveToggle={() => toggleAdaptive(card.key)}
               isLead={workflow?.config.mode === 'lead' && workflow.config.leadBotId === bot?.id}
               assignment={bot ? workflow?.assignments[bot.id] : undefined}
               waitingForLead={
