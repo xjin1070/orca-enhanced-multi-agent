@@ -16,45 +16,58 @@ export function formatFileSize(bytes: number): string {
   return `${rounded} ${UNITS[unit]}`
 }
 
-const RAW_BYTE_CELL = /^(\d{1,3}(?:,\d{3})+|\d+)\s*(?:bytes?|B)$/i
+const RAW_BYTE_CELL = /^(\d{1,3}(?:,\d{3})+|\d+)\s*(?:bytes?|Bytes?|B)$/
+const RAW_BYTE_INLINE = /(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)\s+(bytes?|Bytes?|B)\b/g
 
-function readableSizeCell(cell: string): string | null {
+function readableBytes(digits: string): string | null {
+  const bytes = Number(digits.replaceAll(',', ''))
+  if (!Number.isSafeInteger(bytes)) return null
+  return formatFileSize(bytes)
+}
+
+function readableSizeCell(cell: string): string {
   const trimmed = cell.trim()
   const match = RAW_BYTE_CELL.exec(trimmed)
-  if (!match) return null
-  const bytes = Number(match[1]!.replaceAll(',', ''))
-  if (!Number.isSafeInteger(bytes)) return null
-  return cell.replace(trimmed, formatFileSize(bytes))
+  if (!match) return cell
+  const readable = readableBytes(match[1]!)
+  return readable === null ? cell : cell.replace(trimmed, readable)
 }
 
 /**
- * Display-only formatting for markdown tables that report file sizes in raw bytes.
- * Only complete table cells such as `56,811,182 B` or `56,811,182 bytes` change; prose, other
- * units, paths and fenced code examples stay verbatim. Original Bot output is never rewritten.
+ * Display-only formatting for raw byte counts in Bot markdown: table cells, bullet lists and prose.
+ * Complete byte quantities such as `56,811,182 B` or `56,811,182 bytes` become 54.18 MB; other
+ * units, ordinary prose and fenced code examples stay verbatim. Original Bot output is never rewritten.
  */
-export function humanizeByteSizeTables(markdown: string): string {
-  if (!markdown.includes('|') || !/\b(?:bytes?|B)\b/i.test(markdown)) return markdown
+export function humanizeByteSizes(markdown: string): string {
+  if (!markdown.includes('B') && !markdown.includes('byte') && !markdown.includes('Byte'))
+    return markdown
   let changed = false
   let fence: '```' | '~~~' | null = null
   const lines = markdown.split('\n').map((line) => {
-    const trimmed = line.trimStart()
-    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
-      const marker = trimmed.startsWith('```') ? '```' : '~~~'
+    const trimmedStart = line.trimStart()
+    if (trimmedStart.startsWith('```') || trimmedStart.startsWith('~~~')) {
+      const marker = trimmedStart.startsWith('```') ? '```' : '~~~'
       fence = fence === marker ? null : (fence ?? marker)
       return line
     }
-    if (fence !== null || !line.includes('|')) return line
-    const cells = line.split('|')
-    let rowChanged = false
-    const next = cells.map((cell) => {
-      const readable = readableSizeCell(cell)
-      if (readable === null) return cell
-      rowChanged = true
-      return readable
+    if (fence !== null) return line
+    let next = line
+    if (next.includes('|')) {
+      const cells = next.split('|')
+      let rowChanged = false
+      const formatted = cells.map((cell) => {
+        const readable = readableSizeCell(cell)
+        if (readable !== cell) rowChanged = true
+        return readable
+      })
+      if (rowChanged) next = formatted.join('|')
+    }
+    next = next.replace(RAW_BYTE_INLINE, (whole, digits: string) => {
+      const readable = readableBytes(digits)
+      return readable === null ? whole : readable
     })
-    if (!rowChanged) return line
-    changed = true
-    return next.join('|')
+    if (next !== line) changed = true
+    return next
   })
   return changed ? lines.join('\n') : markdown
 }
@@ -69,7 +82,7 @@ export function humanizeBotFileSizeMessages(
     let messageChanged = false
     const blocks = message.blocks.map((block) => {
       if (block.type !== 'text') return block
-      const text = humanizeByteSizeTables(block.text)
+      const text = humanizeByteSizes(block.text)
       if (text === block.text) return block
       messageChanged = true
       return { ...block, text }
