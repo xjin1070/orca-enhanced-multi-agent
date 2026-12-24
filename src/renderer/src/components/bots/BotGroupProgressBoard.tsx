@@ -2,6 +2,7 @@ import { Bot, Check, ChevronDown, LoaderCircle, RotateCcw, Search, Square } from
 import { useCallback, useMemo, useState } from 'react'
 import { cn } from '@/lib/class-names'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { NativeChatEffortSlider } from '@/components/native-chat/session/options/controls/NativeChatEffortSlider'
 import { botRefKey } from '@/lib/bot-hosts'
 import type { Bot as BotRecord } from '../../../../shared/bot-types'
 import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-group'
@@ -361,30 +362,23 @@ function MemberModelPicker({
                 <span className="text-muted-foreground">思考强度</span>
                 <span className="font-medium text-foreground">{effortLabel}</span>
               </div>
-              <input
-                type="range"
-                aria-label="思考强度"
-                min={0}
-                max={Math.max(0, efforts.length - 1)}
-                step={1}
-                value={effortIndex}
-                disabled={session.canSetEffort === false || pendingEffort !== null}
-                onChange={(event) => {
-                  const next = efforts[Number(event.target.value)]
-                  if (!next || next.value === currentEffort || pendingEffort !== null) return
+              <NativeChatEffortSlider
+                stops={efforts.map((choice) => ({ value: choice.value, label: choice.label }))}
+                value={currentEffort || undefined}
+                onValueChange={(next) => {
+                  if (next === currentEffort || pendingEffort !== null) return
                   setResult(null)
-                  setPendingEffort(next.value)
-                  void setBotGroupMemberEffort(session.sessionId, next.value).then((outcome) => {
+                  setPendingEffort(next)
+                  void setBotGroupMemberEffort(session.sessionId, next).then((outcome) => {
                     setPendingEffort(null)
                     if (!outcome.accepted) setResult(outcome.error ?? '调整思考强度失败')
                   })
                 }}
-                className="h-1.5 w-full cursor-pointer accent-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+                ariaLabel="思考强度"
+                labelSizers={[]}
+                emptyReason="无可用思考档位"
+                disabled={session.canSetEffort === false || pendingEffort !== null}
               />
-              <div className="mt-1 flex justify-between text-[9px] text-muted-foreground">
-                <span>{efforts[0]?.label}</span>
-                <span>{efforts.at(-1)?.label}</span>
-              </div>
             </div>
           ) : null}
           {result ? (
