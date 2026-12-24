@@ -4,10 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../../shared/bot-types'
 import { BotGroupWorkflowActionBar } from './BotGroupWorkflowActionBar'
 import {
+  botGroupWorkflowAllowsSubagents,
   botGroupWorkflowState,
   recordBotGroupWorkflowDispatch,
   reconcileBotGroupWorkflow,
   resetBotGroupWorkflowStoreForTests,
+  setBotGroupAllowSubagents,
   setBotGroupLeadAgent,
   setBotGroupWorkflowMode,
   workflowOutgoingText
@@ -82,12 +84,24 @@ describe('prototype Agent Collaboration workflow modes', () => {
   it('strict token-saving mode targets one executor, forbids handoff/exploration and seeds only that Agent', () => {
     setBotGroupWorkflowMode('strict-room', 'strict', 'ds')
     const config = botGroupWorkflowState('strict-room').config
-    expect(config).toEqual({ mode: 'strict', leadBotId: 'ds' })
+    expect(config).toEqual({ mode: 'strict', leadBotId: 'ds', allowSubagents: false })
     const outgoing = workflowOutgoingText(config, names, '总结这个函数')
     expect(outgoing).toContain('@DS 〔严格省流〕')
     expect(outgoing).toContain('不转交、不@其他成员')
     expect(outgoing).toContain('不要探索性读取、重复验证或过程汇报')
     expect(outgoing).not.toContain('@everyone')
+    expect(outgoing).not.toContain('原生子 Agent')
+    expect(botGroupWorkflowAllowsSubagents(config)).toBe(false)
+    setBotGroupAllowSubagents('strict-room', true)
+    const withChildren = workflowOutgoingText(
+      botGroupWorkflowState('strict-room').config,
+      names,
+      '总结这个函数'
+    )
+    expect(withChildren).toContain('严格省流·允许子Agent')
+    expect(withChildren).toContain('可调用你自己的原生子 Agent')
+    expect(withChildren).not.toContain('@everyone')
+    setBotGroupAllowSubagents('strict-room', false)
     recordBotGroupWorkflowDispatch('strict-room', config, ['ds', 'codex', 'claude'], '总结这个函数')
     expect(Object.keys(botGroupWorkflowState('strict-room').assignments)).toEqual(['ds'])
     expect(botGroupWorkflowState('strict-room').assignments.ds?.title).toBe(

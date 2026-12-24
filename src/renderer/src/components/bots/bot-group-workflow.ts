@@ -9,7 +9,12 @@ export type BotGroupWorkflowAssignment = {
   status: BotGroupAssignmentStatus
   assignedAt: number
 }
-export type BotGroupWorkflowConfig = { mode: BotGroupWorkflowMode; leadBotId: string | null }
+export type BotGroupWorkflowConfig = {
+  mode: BotGroupWorkflowMode
+  leadBotId: string | null
+  /** Prompt policy: let each member use its provider-native child agents. Strict defaults off to protect budget. */
+  allowSubagents?: boolean
+}
 export type BotGroupWorkflowState = {
   groupId: string
   config: BotGroupWorkflowConfig
@@ -115,9 +120,20 @@ export function setBotGroupWorkflowMode(
   const nextLead = leadBotId ?? current.config.leadBotId
   states.set(groupId, {
     groupId,
-    config: { mode, leadBotId: mode === 'lead' || mode === 'strict' ? nextLead : null },
+    config: {
+      mode,
+      leadBotId: mode === 'lead' || mode === 'strict' ? nextLead : null,
+      ...(mode === 'strict' ? { allowSubagents: false } : {})
+    },
     assignments: {}
   })
+  persist()
+  emit()
+}
+
+export function setBotGroupAllowSubagents(groupId: string, allow: boolean): void {
+  const current = botGroupWorkflowState(groupId)
+  states.set(groupId, { ...current, config: { ...current.config, allowSubagents: allow } })
   persist()
   emit()
 }
@@ -143,25 +159,36 @@ function shortBrief(text: string): string {
  * and seed the right-side assignment cards. This is renderer-side routing guidance, not a durable
  * server-side task scheduler or filesystem isolation layer.
  */
+export function botGroupWorkflowAllowsSubagents(config: BotGroupWorkflowConfig): boolean {
+  return config.allowSubagents ?? config.mode !== 'strict'
+}
+
 export function workflowOutgoingText(
   config: BotGroupWorkflowConfig,
   botNames: Readonly<Record<string, string>>,
   text: string
 ): string {
   if (/^\s*\//.test(text)) return text
+  const allowChildren = botGroupWorkflowAllowsSubagents(config)
+  const childHint = allowChildren
+    ? '可调用自己的原生子 Agent 并行处理子任务，结果由你核验并代表你汇报。'
+    : ''
   if (config.mode === 'lead' && config.leadBotId) {
     const lead = botNames[config.leadBotId]
     if (!lead) return text
-    return `@${lead} 〔主 Agent 统筹〕请先拆解任务、明确负责人和交付顺序，协调成员完成后验收并汇总给主人：\n${text}`
+    return `@${lead} 〔主 Agent 统筹〕请先拆解任务、明确负责人和交付顺序，协调成员完成后验收并汇总给主人。${childHint}\n${text}`
   }
   if (config.mode === 'claim')
-    return `@everyone 〔成员自主认领〕请先说明你准备认领的部分并避免重复工作，完成后汇报交付物和状态：\n${text}`
+    return `@everyone 〔成员自主认领〕请先说明你准备认领的部分并避免重复工作，完成后汇报交付物和状态。${childHint}\n${text}`
   if (config.mode === 'arena')
-    return `@everyone 〔并行评比〕请各自独立完成同一任务，提交方案、成品文件和验证结果，供主人比较后选择：\n${text}`
+    return `@everyone 〔并行评比〕请各自独立完成同一任务，提交方案、成品文件和验证结果，供主人比较后选择。${childHint}\n${text}`
   if (config.mode === 'strict' && config.leadBotId) {
     const target = botNames[config.leadBotId]
-    if (target)
+    if (target) {
+      if (allowChildren)
+        return `@${target} 〔严格省流·允许子Agent〕只由你对外回答，不把任务转交其他群成员、不@其他成员；可调用你自己的原生子 Agent 处理子任务，结果由你核验并代表你汇报。不要探索性读取、重复验证或过程汇报；仅执行必要的最少工具调用，用最短的准确答案回复：\n${text}`
       return `@${target} 〔严格省流〕只由你直接回答，不转交、不@其他成员。不要探索性读取、重复验证或过程汇报；仅执行必要的最少工具调用，用最短的准确答案回复：\n${text}`
+    }
   }
   return text
 }

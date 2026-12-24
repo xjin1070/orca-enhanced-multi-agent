@@ -11,6 +11,8 @@ import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-gro
 import {
   BOT_GROUP_WORKFLOW_LABELS,
   BOT_GROUP_WORKFLOW_MODES,
+  botGroupWorkflowAllowsSubagents,
+  setBotGroupAllowSubagents,
   setBotGroupLeadAgent,
   setBotGroupWorkflowMode,
   useBotGroupWorkflow,
@@ -79,6 +81,37 @@ export function BotGroupWorkflowControl({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
+      {mode !== 'discuss' ? (
+        <button
+          type="button"
+          data-bot-subagents={
+            botGroupWorkflowAllowsSubagents(workflow?.config ?? { mode, leadBotId: null })
+              ? 'allowed'
+              : 'off'
+          }
+          aria-pressed={botGroupWorkflowAllowsSubagents(
+            workflow?.config ?? { mode, leadBotId: null }
+          )}
+          aria-label="允许成员调用自己的原生子 Agent"
+          title={
+            botGroupWorkflowAllowsSubagents(workflow?.config ?? { mode, leadBotId: null })
+              ? '已允许成员调用自己的原生子 Agent；点击禁用（实际能力取决于各 Agent 的提供商）'
+              : '当前未授权调用原生子 Agent；点击允许（可能增加 token 与调用成本）'
+          }
+          onClick={() =>
+            setBotGroupAllowSubagents(
+              group.id,
+              !botGroupWorkflowAllowsSubagents(workflow?.config ?? { mode, leadBotId: null })
+            )
+          }
+          className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] leading-4 transition-colors ${botGroupWorkflowAllowsSubagents(workflow?.config ?? { mode, leadBotId: null }) ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300' : 'border-border/80 bg-background/80 text-muted-foreground hover:bg-foreground/5'}`}
+        >
+          子Agent：
+          {botGroupWorkflowAllowsSubagents(workflow?.config ?? { mode, leadBotId: null })
+            ? '允许'
+            : '禁用'}
+        </button>
+      ) : null}
       {mode === 'lead' || mode === 'strict' ? (
         <label
           className="flex shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[11px] leading-4 text-amber-700 dark:text-amber-300"
