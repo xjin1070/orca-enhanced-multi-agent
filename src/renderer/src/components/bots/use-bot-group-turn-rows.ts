@@ -35,7 +35,8 @@ export function useBotGroupTurnRows({
   threadId,
   operationId,
   hasFrozenItems,
-  journalItems
+  journalItems,
+  forceExpanded = false
 }: {
   hostId: ExecutionHostId
   groupId?: string
@@ -43,6 +44,8 @@ export function useBotGroupTurnRows({
   operationId: string
   hasFrozenItems: boolean
   journalItems: AgentJournalRenderItem[]
+  /** Process-trace PoC: detailed mode expands every turn without persisting that choice to view memory. */
+  forceExpanded?: boolean
 }): {
   items: AgentJournalRenderItem[]
   expanded: boolean
@@ -72,6 +75,8 @@ export function useBotGroupTurnRows({
   })
   const abortRef = useRef<AbortController | null>(null)
   const inFlightRef = useRef<string | null>(null)
+  const [forcedCollapsed, setForcedCollapsed] = useState(false)
+  const effectiveExpanded = forceExpanded ? !forcedCollapsed : expanded
 
   const writeExpanded = useCallback(
     (items: AgentJournalRenderItem[] | null) => {
@@ -150,10 +155,10 @@ export function useBotGroupTurnRows({
 
   // Resume fetching if a remounted expanded turn had its prior in-flight fetch aborted on unmount.
   useEffect(() => {
-    if (expanded) {
+    if (effectiveExpanded) {
       startFetch()
     }
-  }, [expanded, startFetch])
+  }, [effectiveExpanded, startFetch])
 
   useEffect(
     () => () => {
@@ -165,6 +170,10 @@ export function useBotGroupTurnRows({
   )
 
   const toggleExpanded = useCallback(() => {
+    if (forceExpanded) {
+      setForcedCollapsed((collapsed) => !collapsed)
+      return
+    }
     const nextExpanded = !expanded
     setExpanded(nextExpanded)
     if (!nextExpanded) {
@@ -175,12 +184,12 @@ export function useBotGroupTurnRows({
       return
     }
     writeExpanded(fetched?.operationId === operationId ? fetched.items : NO_ITEMS)
-  }, [expanded, fetched, operationId, writeExpanded])
+  }, [expanded, fetched, forceExpanded, operationId, writeExpanded])
 
   const loadedItems = fetched?.operationId === operationId ? fetched.items : NO_ITEMS
   return {
     items: journalItems.length > 0 ? journalItems : loadedItems,
-    expanded,
+    expanded: effectiveExpanded,
     toggleExpanded
   }
 }

@@ -1,35 +1,93 @@
 import { botRefKey } from '@/lib/bot-hosts'
+import { cn } from '@/lib/class-names'
 import type { BotGroup } from '../../../../shared/bots/bot-group'
 import { botGroupFaces } from '../../../../shared/bots/bot-group-face-layout'
+import { BotAvatar } from './BotAvatar'
 import { BotGroupFaces } from './BotGroupFaces'
+import { BotGroupTraceModeControl } from './BotGroupTraceModeControl'
 import { useBotGroupMembers } from './use-bot-group-members'
 
 export function BotGroupChatHeader({
   group,
-  title
+  title,
+  selectedBotId,
+  onSelectBot
 }: {
   group: BotGroup
   title: string
+  /** null: All (the normal room). A Bot id: only that Bot's outputs in this room. */
+  selectedBotId: string | null
+  onSelectBot: (botId: string | null) => void
 }): React.JSX.Element {
   const members = useBotGroupMembers(group)
   return (
     <header
       data-bot-group-header=""
-      className="@container/bot-chat-header relative flex h-10 shrink-0 items-center justify-center gap-1.5 px-2 [@container(height<15rem)]:h-8"
+      className="@container/bot-chat-header relative flex shrink-0 flex-col gap-1 px-2 pb-1.5 pt-0.5 [@container(height<15rem)]/bot-chat-header:gap-0"
     >
-      {members.length ? (
-        <BotGroupFaces
-          faces={botGroupFaces(members, botRefKey)}
-          slot={24}
-          className="size-pane-card-header"
-        />
+      <div className="relative flex h-9 items-center justify-center gap-1.5 [@container(height<15rem)]/bot-chat-header:h-8">
+        {members.length ? (
+          <BotGroupFaces
+            faces={botGroupFaces(members, botRefKey)}
+            slot={24}
+            className="size-pane-card-header"
+          />
+        ) : null}
+        <h2
+          className="truncate text-[length:min(var(--text-sm),var(--chat-ui-size))] font-medium text-chat-foreground @max-[20rem]/bot-chat-header:text-xs"
+          title={title}
+        >
+          {title}
+        </h2>
+        <BotGroupTraceModeControl />
+      </div>
+      {members.length > 0 ? (
+        <div
+          role="toolbar"
+          aria-label="筛选 Bot 输出"
+          data-bot-group-output-filter=""
+          className="flex min-w-0 items-center gap-1 overflow-x-auto pb-0.5"
+        >
+          <span className="shrink-0 pl-1 pr-0.5 text-[10px] text-muted-foreground">只看</span>
+          <button
+            type="button"
+            aria-pressed={selectedBotId === null}
+            title="显示全部消息和 Bot 输出"
+            onClick={() => onSelectBot(null)}
+            className={cn(
+              'shrink-0 rounded-full border px-2 py-0.5 text-[11px] leading-4 transition-colors',
+              selectedBotId === null
+                ? 'border-foreground/30 bg-foreground/10 font-medium text-foreground'
+                : 'border-transparent text-muted-foreground hover:bg-foreground/5 hover:text-foreground'
+            )}
+          >
+            全部
+          </button>
+          {members.map((bot) => {
+            const selected = selectedBotId === bot.id
+            const name = bot.name
+            return (
+              <button
+                key={botRefKey(bot)}
+                type="button"
+                aria-pressed={selected}
+                aria-label={`只看 ${name} 的输出`}
+                title={selected ? `取消筛选 ${name}，回到全部` : `只看 ${name} 的输出`}
+                onClick={() => onSelectBot(selected ? null : bot.id)}
+                className={cn(
+                  'flex shrink-0 items-center gap-1 rounded-full border py-0.5 pl-0.5 pr-2 text-[11px] leading-4 transition-colors',
+                  selected
+                    ? 'border-foreground/30 bg-foreground/10 font-medium text-foreground'
+                    : 'border-transparent text-muted-foreground hover:bg-foreground/5 hover:text-foreground'
+                )}
+              >
+                <BotAvatar bot={bot} className="size-5 rounded-full text-[10px]" />
+                <span className="max-w-28 truncate">{name}</span>
+              </button>
+            )
+          })}
+        </div>
       ) : null}
-      <h2
-        className="truncate text-[length:min(var(--text-sm),var(--chat-ui-size))] font-medium text-chat-foreground @max-[20rem]/bot-chat-header:text-xs"
-        title={title}
-      >
-        {title}
-      </h2>
     </header>
   )
 }

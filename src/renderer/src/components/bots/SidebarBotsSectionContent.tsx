@@ -5,7 +5,7 @@ import { BotFolderRow } from './BotFolderRow'
 import { BotFolderProvider } from './BotFolderProvider'
 import { useBotSidebarList } from './use-bot-sidebar-list'
 import { useReviewFolder } from './use-review-folder'
-import React, { useRef, useState } from 'react'
+import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { WorktreeSidebarDropIndicator } from '@/components/sidebar/worktree-list/drag/WorktreeSidebarDropIndicator'
 import { selectActiveBotGroupRoomId } from '@/lib/bot-group-catalog'
 import { useTranslate } from '@/i18n/use-translate'
@@ -22,6 +22,13 @@ import { botGroupMemberBots } from '../../../../shared/bots/bot-group-roster'
 import { lazyWithPreload } from '@/app-shell/startup/lazy-with-retry'
 import { BotSidebarDragFrame, BotSidebarDragContext } from './BotSidebarDragFrame'
 import { BotGroupRow } from './BotGroupRow'
+import { BotSidebarSubsectionLabel } from './BotSidebarSubsectionLabel'
+import { botSidebarSubsection, type BotSidebarSubsection } from './bot-sidebar-sections'
+import {
+  readCollapsedBotSidebarSections,
+  toggledBotSidebarSections,
+  writeCollapsedBotSidebarSections
+} from './bot-sidebar-section-collapse'
 import { SharedBotRequestRows } from './sharing/SharedBotRequestRows'
 import { useSharedBotRequests } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import { useBotGroupDelete } from './use-bot-group-delete'
@@ -121,6 +128,44 @@ export function SidebarBotsSectionContent({
     foldersEnabled
   )
   const { entries, arranged, grouped, rows, facts, layout } = list
+  // PoC: individual Bots and group chats are separate sections; each heading folds its own rows.
+  type SidebarDisplayRow =
+    | (typeof rows)[number]
+    | { kind: 'section'; id: string; section: BotSidebarSubsection; count: number }
+  const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<BotSidebarSubsection>>(
+    () => readCollapsedBotSidebarSections()
+  )
+  const toggleSection = useCallback((section: BotSidebarSubsection): void => {
+    setCollapsedSections((current) => {
+      const next = toggledBotSidebarSections(current, section)
+      writeCollapsedBotSidebarSections(next)
+      return next
+    })
+  }, [])
+  const displayRows = useMemo(() => {
+    const individualRows = rows.filter((entry) => botSidebarSubsection(entry) === 'bots')
+    const groupRows = rows.filter((entry) => botSidebarSubsection(entry) === 'groups')
+    const shown: SidebarDisplayRow[] = []
+    if (individualRows.length > 0) {
+      shown.push({
+        kind: 'section',
+        id: 'section:bots',
+        section: 'bots',
+        count: individualRows.filter((entry) => entry.kind === 'bot').length
+      })
+      if (!collapsedSections.has('bots')) shown.push(...individualRows)
+    }
+    if (groupRows.length > 0) {
+      shown.push({
+        kind: 'section',
+        id: 'section:groups',
+        section: 'groups',
+        count: groupRows.length
+      })
+      if (!collapsedSections.has('groups')) shown.push(...groupRows)
+    }
+    return shown
+  }, [rows, collapsedSections])
   const canReorder = !search.showingResults
   const canDragFolders =
     canReorder && ((grouped?.rootIds.length ?? 0) > 1 || Boolean(window.api?.ownership?.dropTarget))
@@ -291,12 +336,22 @@ export function SidebarBotsSectionContent({
                       getPendingEntry={
                         recoveryEnabled ? BotEntry.WithFallback.getPending : undefined
                       }
-                      entries={rows}
+                      entries={displayRows}
                       draggingId={draggingId}
                       drag={drag.listDrag}
                       revealId={revealId}
                       previewId={keyboardPreview?.botEntryKey}
                       renderEntry={(entry, index, fallback, previewRef) => {
+                        if (entry.kind === 'section') {
+                          return (
+                            <BotSidebarSubsectionLabel
+                              kind={entry.section}
+                              count={entry.count}
+                              collapsed={collapsedSections.has(entry.section)}
+                              onToggle={() => toggleSection(entry.section)}
+                            />
+                          )
+                        }
                         if (entry.kind === 'folder') {
                           const onPointerDown = (event: React.PointerEvent<HTMLElement>) =>
                             drag.onHandlePointerDown(event, entry.id)

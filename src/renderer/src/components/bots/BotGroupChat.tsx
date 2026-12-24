@@ -34,6 +34,7 @@ import { NativeChatTranscriptViewport } from '../native-chat/NativeChatTranscrip
 import { NativeChatDock, NativeChatDockTranscript } from '../native-chat/pane/dock/NativeChatDock'
 import { useNativeChatSurface } from '../native-chat/use-native-chat-surface'
 import { BotGroupChatHeader } from './BotGroupChatHeader'
+import { filterBotGroupOutputs } from './bot-group-output-filter'
 import { NativeChatSurface, NativeChatSurfaceFindBar } from '../native-chat/NativeChatSurface'
 import { useBotGroupLinkContextFor, type BotGroupRoomLinks } from './use-bot-group-room-links'
 import { MessageRow } from '../native-chat/messages/rows/NativeChatMessageRow'
@@ -118,6 +119,24 @@ export function BotGroupChat({
   const working =
     group?.members.some((member) => sessions.get(member.sessionId)?.isWorking) ?? false
   const [rows] = useState(() => new BotGroupTranscriptRows())
+  const [outputFilterBotId, setOutputFilterBotId] = useState<string | null>(null)
+  useEffect(() => {
+    setOutputFilterBotId(null)
+  }, [roomId])
+  useEffect(() => {
+    if (
+      outputFilterBotId !== null &&
+      group &&
+      !group.members.some((member) => member.botId === outputFilterBotId)
+    ) {
+      setOutputFilterBotId(null)
+    }
+  }, [group, outputFilterBotId])
+  const visibleMessages = useMemo(
+    () => filterBotGroupOutputs(messages, outputFilterBotId),
+    [messages, outputFilterBotId]
+  )
+  const outputFilterActive = outputFilterBotId !== null
   const ownerRows = useMemo(
     () =>
       new Map(
@@ -145,7 +164,7 @@ export function BotGroupChat({
   useBotGroupTranscriptRows(rows, 'room', ownerRowList)
   const follow = useBotTranscriptFollow({
     rows,
-    itemCount: messages.reduce(
+    itemCount: visibleMessages.reduce(
       (count, message) =>
         count +
         1 +
@@ -238,7 +257,8 @@ export function BotGroupChat({
       onError: setError,
       onSubmitted: jumpToLatest
     })
-  const pendingRow = pendingPost && !ownerRows.has(pendingPost.id) ? pendingPost : null
+  const pendingRow =
+    pendingPost && !outputFilterActive && !ownerRows.has(pendingPost.id) ? pendingPost : null
   return (
     <NativeChatPaneFileDropSurface className="relative flex h-full min-h-0 min-w-0 w-full">
       <NativeChatSurface surface={surface} working={working} data-bot-group={group?.id}>
@@ -255,7 +275,12 @@ export function BotGroupChat({
             ))
           : null}
         {group && roomName && !surface.find.isOpen && (messages.length > 0 || pendingRow) ? (
-          <BotGroupChatHeader group={group} title={roomName} />
+          <BotGroupChatHeader
+            group={group}
+            title={roomName}
+            selectedBotId={outputFilterBotId}
+            onSelectBot={setOutputFilterBotId}
+          />
         ) : null}
         <NativeChatDockTranscript>
           <NativeChatMentionNamesContext.Provider value={mentionNames}>
@@ -297,9 +322,16 @@ export function BotGroupChat({
                       scope={roomScope}
                       focus={() => composerRef.current?.focus()}
                     />
+                  ) : visibleMessages.length === 0 ? (
+                    <p
+                      data-bot-group-output-empty=""
+                      className="py-6 text-center text-sm text-chat-foreground-faint"
+                    >
+                      该 Bot 在当前群聊还没有输出。
+                    </p>
                   ) : (
                     <BotGroupMessageList
-                      messages={messages}
+                      messages={visibleMessages}
                       hostId={data.group.hostId}
                       groupId={data.group.id}
                       threadId={threadId}

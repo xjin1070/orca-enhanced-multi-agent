@@ -37,7 +37,7 @@ import {
 import type { BotItemWalkList } from './items/use-bot-item-walk'
 
 /** One member as the group panel reads it. */
-type MemberRead = GroupClosedMemberRead & {
+export type MemberRead = GroupClosedMemberRead & {
   /** Its item read: loading, ready or failed. */
   state: BotHostReadState
   retry: () => void

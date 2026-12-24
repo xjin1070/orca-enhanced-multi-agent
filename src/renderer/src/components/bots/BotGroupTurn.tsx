@@ -4,7 +4,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import { memo, useCallback, useMemo } from 'react'
 import { useBotGroupTurnRows } from './use-bot-group-turn-rows'
 import { createNativeChatMessageListProjection } from '../native-chat/conversation/projection/native-chat-message-list-projection'
-import { Reply, Square } from 'lucide-react'
+import { ChevronDown, ChevronUp, Reply, Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { NativeChatWorkingStatus } from '../native-chat/conversation/turns/NativeChatWorkingStatus'
 import type { NativeChatTranscriptRowContext } from '../native-chat/messages/rows/NativeChatTranscriptRow'
@@ -51,6 +51,13 @@ import { botCodedText } from '../../../../shared/bots/bot-failure-copy'
 import { isQuietBotGroupWake } from '../../../../shared/bots/bot-group-quiet-wake'
 import { BotGroupLimitLine } from './BotGroupLimitLine'
 import { BotGroupPeerRequestLine } from './BotGroupPeerRequestLine'
+import { BotGroupTracePanel } from './BotGroupTracePanel'
+import { useBotGroupTraceMode } from './bot-group-trace-mode'
+import { BotGroupCollapsedOutput } from './BotGroupCollapsedOutput'
+import { useBotGroupOutputCollapsed } from './bot-group-collapsed-output'
+import { summarizeBotGroupOutput } from './bot-group-output-summary'
+import { extractBotOutputFiles } from './bot-output-files'
+import { BotGroupOutputFiles } from './BotGroupOutputFiles'
 const noItems: never[] = []
 
 type BotGroupTurnProps = {
@@ -124,6 +131,8 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
   }): React.JSX.Element | null {
   const t = useTranslate()
   useUiLanguageRevision()
+  const traceMode = useBotGroupTraceMode()
+  const [outputCollapsed, toggleOutputCollapsed] = useBotGroupOutputCollapsed(turn.operationId)
   const bot = useMemo(
     () => ({
       hostId,
@@ -146,7 +155,8 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
     threadId,
     operationId: turn.operationId,
     hasFrozenItems: turn.frozenItems !== undefined,
-    journalItems
+    journalItems,
+    forceExpanded: traceMode === 'detailed'
   })
   const canHide = Boolean(line || detached)
   const quiet = useMemo(
@@ -270,6 +280,18 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
   )
   const projectRows = useMemo(() => createBotGroupTurnSlots(), [])
   const rows = useMemo(() => projectRows(slots), [projectRows, slots])
+  const canCollapseOutput = rows.length > 0
+  const outputFiles = useMemo(
+    () => extractBotOutputFiles(messages, turn.reply ?? turn.answer ?? ''),
+    [messages, turn.reply, turn.answer]
+  )
+  const outputSummary = useMemo(
+    () => ({
+      ...summarizeBotGroupOutput(messages, turn.reply ?? turn.answer ?? ''),
+      files: outputFiles.length
+    }),
+    [messages, turn.reply, turn.answer, outputFiles.length]
+  )
   useRecheckNativeChatFileLinksWhenSettled(files?.existence ?? null, working)
   const openFileLink = useNativeChatFileLinkClick(
     files?.fileLinkContext ?? null,
@@ -373,6 +395,26 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
                     <Square className="size-3" />
                   </Button>
                 ) : null}
+                {canCollapseOutput ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={
+                      outputCollapsed
+                        ? `展开 ${turn.botName} 的输出`
+                        : `收起 ${turn.botName} 的输出`
+                    }
+                    title={outputCollapsed ? '展开完整输出' : '收起输出'}
+                    aria-expanded={!outputCollapsed}
+                    onClick={toggleOutputCollapsed}
+                  >
+                    {outputCollapsed ? (
+                      <ChevronDown className="size-3.5" />
+                    ) : (
+                      <ChevronUp className="size-3.5" />
+                    )}
+                  </Button>
+                ) : null}
                 <Button
                   variant="ghost"
                   size="icon-xs"
@@ -394,14 +436,26 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
           {noReplyLabel ? (
             <p className="text-sm text-chat-foreground-faint">{noReplyLabel}</p>
           ) : null}
-          {scope.bar}
-          {scope.lead}
-          <NativeChatBotAnswerContext value>
-            <NativeChatReplyBotContext value={replyBot}>
-              <NativeChatTranscriptRowStack slots={rows} context={context} />
-            </NativeChatReplyBotContext>
-          </NativeChatBotAnswerContext>
-          <BotGroupLimitLine hostId={hostId} sessionId={turn.sessionId} items={items} />
+          {outputCollapsed && canCollapseOutput ? (
+            <BotGroupCollapsedOutput
+              botName={turn.botName}
+              summary={outputSummary}
+              onExpand={toggleOutputCollapsed}
+            />
+          ) : (
+            <>
+              <BotGroupTracePanel items={items} />
+              {scope.bar}
+              {scope.lead}
+              <NativeChatBotAnswerContext value>
+                <NativeChatReplyBotContext value={replyBot}>
+                  <NativeChatTranscriptRowStack slots={rows} context={context} />
+                </NativeChatReplyBotContext>
+              </NativeChatBotAnswerContext>
+              {!working ? <BotGroupOutputFiles files={outputFiles} opener={openFile} /> : null}
+              <BotGroupLimitLine hostId={hostId} sessionId={turn.sessionId} items={items} />
+            </>
+          )}
         </section>
       </NativeChatLinkProviders>
     </BotGroupTranscriptOwner>
