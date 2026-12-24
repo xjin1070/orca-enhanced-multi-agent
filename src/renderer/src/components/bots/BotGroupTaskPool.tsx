@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ListTodo, Plus, RefreshCw, Square, Check, Edit3, Pin, PinOff, X } from 'lucide-react'
+import {
+  ListTodo,
+  Plus,
+  RefreshCw,
+  Square,
+  Check,
+  Edit3,
+  Pin,
+  PinOff,
+  X,
+  GripVertical
+} from 'lucide-react'
 import { BotAvatar } from './BotAvatar'
 import type { Bot } from '../../../../shared/bot-types'
 import type { BotGroup } from '../../../../shared/bots/bot-group'
@@ -265,12 +276,27 @@ function TaskRow({
   )
 }
 
-type TaskPoolPrefs = { pinned: boolean; width: number; height: number }
+type TaskPoolPrefs = { pinned: boolean; width: number; height: number; sidebarHeight: number }
 const TASK_POOL_PREFS_KEY = 'orca.bot-group.task-pool.prefs.v1'
-const TASK_POOL_DEFAULT: TaskPoolPrefs = { pinned: false, width: 420, height: 640 }
+const TASK_POOL_DEFAULT: TaskPoolPrefs = {
+  pinned: false,
+  width: 420,
+  height: 640,
+  sidebarHeight: 420
+}
 const TASK_POOL_MIN_WIDTH = 340
 const TASK_POOL_MIN_HEIGHT = 320
 const TASK_POOL_TOP = 56
+type DockMode = 'chat-edge' | 'floating' | 'sidebar'
+type Point = { x: number; y: number }
+type RectLike = {
+  left: number
+  top: number
+  right: number
+  bottom: number
+  width: number
+  height: number
+}
 type ResizeEdge = 'left' | 'bottom' | 'corner'
 type ResizeSession = {
   edge: ResizeEdge
@@ -278,6 +304,16 @@ type ResizeSession = {
   startY: number
   startWidth: number
   startHeight: number
+  sidebarDocked: boolean
+}
+type DragSession = {
+  originMode: DockMode
+  startX: number
+  startY: number
+  originX: number
+  originY: number
+  originHeight: number
+  moved: boolean
 }
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(Math.max(value, min), Math.max(min, max))
@@ -298,10 +334,38 @@ function readTaskPoolPrefs(): TaskPoolPrefs {
         Number(parsed.height) || TASK_POOL_DEFAULT.height,
         TASK_POOL_MIN_HEIGHT,
         window.innerHeight - TASK_POOL_TOP - 8
+      ),
+      sidebarHeight: clamp(
+        Number(parsed.sidebarHeight) || TASK_POOL_DEFAULT.sidebarHeight,
+        TASK_POOL_MIN_HEIGHT,
+        Math.max(TASK_POOL_MIN_HEIGHT, window.innerHeight - 120)
       )
     }
   } catch {
     return TASK_POOL_DEFAULT
+  }
+}
+function viewportRect(): RectLike {
+  return {
+    left: 0,
+    top: 0,
+    right: window.innerWidth,
+    bottom: window.innerHeight,
+    width: window.innerWidth,
+    height: window.innerHeight
+  }
+}
+function visibleRect(element: Element | null): RectLike | null {
+  if (!element) return null
+  const rect = element.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return null
+  return {
+    left: rect.left,
+    top: rect.top,
+    right: rect.right,
+    bottom: rect.bottom,
+    width: rect.width,
+    height: rect.height
   }
 }
 
@@ -314,11 +378,17 @@ export function BotGroupTaskPool({
 }): React.JSX.Element {
   const { snapshot, error } = useBotGroupCollaboration(group)
   const [open, setOpen] = useState(false)
+  const [dock, setDock] = useState<DockMode>('chat-edge')
+  const [position, setPosition] = useState<Point>({ x: 0, y: TASK_POOL_TOP })
+  const [sidebarSlot, setSidebarSlot] = useState<HTMLElement | null>(null)
   const [prefs, setPrefs] = useState<TaskPoolPrefs>(readTaskPoolPrefs)
   const [resizing, setResizing] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const [dropTarget, setDropTarget] = useState(false)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
   const resizeRef = useRef<ResizeSession | null>(null)
+  const dragRef = useRef<DragSession | null>(null)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [assignee, setAssignee] = useState('')
@@ -332,11 +402,59 @@ export function BotGroupTaskPool({
   const review = tasks.filter((task) => task.status === 'review').length
   const pinned = prefs.pinned
   const setPinned = (next: boolean): void => setPrefs((current) => ({ ...current, pinned: next }))
+  const getChatBounds = (): RectLike =>
+    visibleRect(triggerRef.current?.closest('[data-bot-group]') ?? null) ?? viewportRect()
+  const getSidebarBounds = (): RectLike | null => {
+    if (typeof document === 'undefined') return null
+    for (const candidate of document.querySelectorAll('[data-bot-collaboration-sidebar]')) {
+      const rect = visibleRect(candidate)
+      if (rect) return rect
+    }
+    return null
+  }
+  const clampToChat = (point: Point, width: number, height: number): Point => {
+    const bounds = getChatBounds()
+    return {
+      x: clamp(point.x, bounds.left, Math.max(bounds.left, bounds.right - width)),
+      y: clamp(point.y, bounds.top, Math.max(bounds.top, bounds.bottom - height))
+    }
+  }
+  const chatEdgePoint = (): Point => {
+    const bounds = getChatBounds()
+    return {
+      x: Math.max(bounds.left, bounds.right - prefs.width),
+      y: clamp(
+        bounds.top + TASK_POOL_TOP,
+        bounds.top,
+        Math.max(bounds.top, bounds.bottom - prefs.height)
+      )
+    }
+  }
+  const pointerOverSidebar = (
+    clientX: number,
+    clientY: number,
+    sidebar: RectLike | null
+  ): boolean =>
+    Boolean(
+      sidebar &&
+      clientX >= sidebar.left - 10 &&
+      clientX <= sidebar.right + 10 &&
+      clientY >= sidebar.top - 10 &&
+      clientY <= sidebar.bottom + 10
+    )
   const closePanel = (): void => {
     setOpen(false)
     setResizing(false)
+    setDragging(false)
+    setDropTarget(false)
     resizeRef.current = null
+    dragRef.current = null
     setPinned(false)
+  }
+  const openPanel = (): void => {
+    setPosition(chatEdgePoint())
+    setDock('chat-edge')
+    setOpen(true)
   }
   const submit = async () => {
     const value = title.trim()
@@ -362,16 +480,58 @@ export function BotGroupTaskPool({
     }
   }, [prefs])
   useEffect(() => {
+    if (!open || dock === 'sidebar') return
+    const update = (): void => {
+      if (dock === 'chat-edge') setPosition(chatEdgePoint())
+      else setPosition((current) => clampToChat(current, prefs.width, prefs.height))
+    }
+    update()
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [open, dock, prefs.width, prefs.height])
+  useEffect(() => {
+    if (!open || dock !== 'sidebar' || typeof document === 'undefined') {
+      setSidebarSlot(null)
+      return
+    }
+    const root = [
+      ...document.querySelectorAll<HTMLElement>('[data-bot-collaboration-sidebar]')
+    ].find((candidate) => visibleRect(candidate) !== null)
+    if (!root) {
+      setDock('floating')
+      setPosition(clampToChat(position, prefs.width, prefs.height))
+      return
+    }
+    const slot = document.createElement('div')
+    slot.setAttribute('data-bot-task-pool-slot', '')
+    slot.style.width = '100%'
+    slot.style.minWidth = '0'
+    root.insertBefore(slot, root.firstChild)
+    setSidebarSlot(slot)
+    return () => {
+      slot.remove()
+      setSidebarSlot(null)
+    }
+  }, [open, dock])
+  useEffect(() => {
+    if (!dropTarget || typeof document === 'undefined') return
+    const root = [
+      ...document.querySelectorAll<HTMLElement>('[data-bot-collaboration-sidebar]')
+    ].find((candidate) => visibleRect(candidate) !== null)
+    root?.setAttribute('data-bot-task-pool-drop-target', 'true')
+    return () => root?.removeAttribute('data-bot-task-pool-drop-target')
+  }, [dropTarget])
+  useEffect(() => {
     if (!open) return
     const onPointerDown = (event: PointerEvent): void => {
-      if (pinned || resizing) return
+      if (pinned || dock === 'sidebar' || resizing || dragging) return
       const target = event.target as Node | null
       if (target && (panelRef.current?.contains(target) || triggerRef.current?.contains(target)))
         return
       setOpen(false)
     }
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && !resizing) closePanel()
+      if (event.key === 'Escape' && !resizing && !dragging) closePanel()
     }
     document.addEventListener('pointerdown', onPointerDown, true)
     document.addEventListener('keydown', onKeyDown, true)
@@ -379,52 +539,66 @@ export function BotGroupTaskPool({
       document.removeEventListener('pointerdown', onPointerDown, true)
       document.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [open, pinned, resizing])
+  }, [open, pinned, dock, resizing, dragging])
   const beginResize =
     (edge: ResizeEdge) =>
     (event: React.MouseEvent<HTMLDivElement>): void => {
       if (event.button !== 0) return
       event.preventDefault()
       event.stopPropagation()
+      const sidebarDocked = dock === 'sidebar'
       const session: ResizeSession = {
-        edge,
+        edge: sidebarDocked ? 'bottom' : edge,
         startX: event.clientX,
         startY: event.clientY,
         startWidth: panelRef.current?.offsetWidth || prefs.width,
-        startHeight: panelRef.current?.offsetHeight || prefs.height
+        startHeight:
+          panelRef.current?.offsetHeight || (sidebarDocked ? prefs.sidebarHeight : prefs.height),
+        sidebarDocked
       }
       resizeRef.current = session
       setResizing(true)
       const previousUserSelect = document.body.style.userSelect
       document.body.style.userSelect = 'none'
-      // Attach synchronously: fast drags can deliver moves before React commits the effect.
       const onMouseMove = (moveEvent: MouseEvent): void => {
         moveEvent.preventDefault()
-        const maxWidth = Math.max(TASK_POOL_MIN_WIDTH, window.innerWidth - 8)
-        const maxHeight = Math.max(TASK_POOL_MIN_HEIGHT, window.innerHeight - TASK_POOL_TOP - 8)
+        const bounds = getChatBounds()
+        const maxWidth = Math.max(TASK_POOL_MIN_WIDTH, sidebarDocked ? bounds.width : bounds.width)
+        const maxHeight = sidebarDocked
+          ? Math.max(TASK_POOL_MIN_HEIGHT, window.innerHeight - 120)
+          : Math.max(TASK_POOL_MIN_HEIGHT, bounds.height - TASK_POOL_TOP - 8)
         setPrefs((current) => ({
           ...current,
-          width:
-            edge === 'bottom'
-              ? current.width
-              : clamp(
+          ...(session.edge === 'bottom' || sidebarDocked
+            ? {}
+            : {
+                width: clamp(
                   session.startWidth - (moveEvent.clientX - session.startX),
                   TASK_POOL_MIN_WIDTH,
                   maxWidth
-                ),
-          height:
-            edge === 'left'
-              ? current.height
-              : clamp(
+                )
+              }),
+          ...(sidebarDocked
+            ? {
+                sidebarHeight: clamp(
                   session.startHeight + (moveEvent.clientY - session.startY),
                   TASK_POOL_MIN_HEIGHT,
                   maxHeight
                 )
+              }
+            : session.edge === 'left'
+              ? {}
+              : {
+                  height: clamp(
+                    session.startHeight + (moveEvent.clientY - session.startY),
+                    TASK_POOL_MIN_HEIGHT,
+                    maxHeight
+                  )
+                })
         }))
       }
       const finish = (): void => {
         window.removeEventListener('mousemove', onMouseMove)
-        window.removeEventListener('mouseup', finish)
         window.removeEventListener('mouseup', finish)
         document.body.style.userSelect = previousUserSelect
         resizeRef.current = null
@@ -432,8 +606,102 @@ export function BotGroupTaskPool({
       }
       window.addEventListener('mousemove', onMouseMove, { passive: false })
       window.addEventListener('mouseup', finish)
-      window.addEventListener('mouseup', finish)
     }
+  const beginDrag = (event: React.MouseEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return
+    if ((event.target as HTMLElement).closest('button,input,select,textarea,a')) return
+    const measured = panelRef.current?.getBoundingClientRect()
+    const rect =
+      measured && measured.width > 0 && measured.height > 0
+        ? measured
+        : {
+            left: position.x,
+            top: position.y,
+            width: prefs.width,
+            height: sidebarDocked ? prefs.sidebarHeight : prefs.height
+          }
+    event.preventDefault()
+    event.stopPropagation()
+    const session: DragSession = {
+      originMode: dock,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: rect.left,
+      originY: rect.top,
+      originHeight: rect.height,
+      moved: false
+    }
+    dragRef.current = session
+    setDragging(true)
+    const previousUserSelect = document.body.style.userSelect
+    const previousCursor = document.body.style.cursor
+    document.body.style.userSelect = 'none'
+    document.body.style.cursor = 'grabbing'
+    const onMouseMove = (moveEvent: MouseEvent): void => {
+      moveEvent.preventDefault()
+      const dx = moveEvent.clientX - session.startX
+      const dy = moveEvent.clientY - session.startY
+      if (!session.moved && Math.hypot(dx, dy) < 4) return
+      const bounds = getChatBounds()
+      const sidebar = getSidebarBounds()
+      const width = prefs.width
+      const height = session.originMode === 'sidebar' ? session.originHeight : prefs.height
+      if (!session.moved) {
+        session.moved = true
+        if (session.originMode === 'sidebar')
+          setPrefs((current) => ({ ...current, height: session.originHeight }))
+        setDock('floating')
+      }
+      const overSidebar = pointerOverSidebar(moveEvent.clientX, moveEvent.clientY, sidebar)
+      setDropTarget(overSidebar)
+      let nextX = session.originX + dx
+      let nextY = session.originY + dy
+      if (overSidebar && sidebar) {
+        nextX = clamp(nextX, sidebar.left - 24, Math.max(sidebar.left - 24, sidebar.right - width))
+      } else {
+        nextX = clamp(nextX, bounds.left, Math.max(bounds.left, bounds.right - width))
+        nextY = clamp(nextY, bounds.top, Math.max(bounds.top, bounds.bottom - height))
+      }
+      setPosition({ x: nextX, y: nextY })
+    }
+    const finish = (moveEvent: MouseEvent): void => {
+      window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('mouseup', finish)
+      document.body.style.userSelect = previousUserSelect
+      document.body.style.cursor = previousCursor
+      const activeSession = dragRef.current
+      dragRef.current = null
+      setDragging(false)
+      setDropTarget(false)
+      if (!activeSession?.moved) return
+      const sidebar = getSidebarBounds()
+      if (pointerOverSidebar(moveEvent.clientX, moveEvent.clientY, sidebar)) {
+        setPinned(true)
+        setDock('sidebar')
+        return
+      }
+      const bounds = getChatBounds()
+      const width = prefs.width
+      const height =
+        activeSession.originMode === 'sidebar' ? activeSession.originHeight : prefs.height
+      setDock('floating')
+      setPinned(true)
+      setPosition({
+        x: clamp(
+          activeSession.originX + moveEvent.clientX - activeSession.startX,
+          bounds.left,
+          Math.max(bounds.left, bounds.right - width)
+        ),
+        y: clamp(
+          activeSession.originY + moveEvent.clientY - activeSession.startY,
+          bounds.top,
+          Math.max(bounds.top, bounds.bottom - height)
+        )
+      })
+    }
+    window.addEventListener('mousemove', onMouseMove, { passive: false })
+    window.addEventListener('mouseup', finish)
+  }
   const trigger = (
     <button
       ref={triggerRef}
@@ -441,10 +709,10 @@ export function BotGroupTaskPool({
       data-bot-task-pool-trigger=""
       aria-label={`任务池：${done}/${tasks.length} 已完成`}
       aria-expanded={open}
-      title="打开本群任务池（右侧贴边）"
+      title="打开本群任务池（群聊内浮动卡片）"
       onClick={() => {
         if (open) closePanel()
-        else setOpen(true)
+        else openPanel()
       }}
       className="mr-[9rem] ml-auto flex shrink-0 items-center gap-1 rounded-full border border-border/80 bg-background/80 px-2 py-0.5 text-[11px] leading-4 text-foreground hover:bg-foreground/5"
     >
@@ -455,6 +723,30 @@ export function BotGroupTaskPool({
       </span>
     </button>
   )
+  const sidebarDocked = dock === 'sidebar' && sidebarSlot !== null
+  const sidebarOverlay =
+    dragging && dropTarget && typeof document !== 'undefined'
+      ? (() => {
+          const sidebar = getSidebarBounds()
+          return sidebar
+            ? createPortal(
+                <div
+                  data-bot-task-pool-drop-overlay=""
+                  className="pointer-events-none fixed z-[65] flex items-start justify-center rounded-lg border-2 border-dashed border-amber-500/70 bg-amber-500/[0.07] pt-3 text-[11px] font-medium text-amber-400 shadow-[inset_0_0_24px_rgba(245,158,11,0.08)]"
+                  style={{
+                    left: sidebar.left,
+                    top: sidebar.top,
+                    width: sidebar.width,
+                    height: sidebar.height
+                  }}
+                >
+                  松开并合并到右侧协作区
+                </div>,
+                document.body
+              )
+            : null
+        })()
+      : null
   const panel =
     open && typeof document !== 'undefined'
       ? createPortal(
@@ -464,17 +756,37 @@ export function BotGroupTaskPool({
             aria-label="本群任务池"
             aria-modal="false"
             data-bot-task-pool=""
+            data-task-pool-dock={dock}
             data-task-pool-pinned={pinned ? 'true' : 'false'}
+            data-task-pool-dragging={dragging ? 'true' : 'false'}
             data-task-pool-resizing={resizing ? 'true' : 'false'}
             onWheel={(event) => event.stopPropagation()}
-            style={{ width: prefs.width, height: prefs.height, top: TASK_POOL_TOP }}
-            className={`fixed right-0 z-[70] flex max-h-[calc(100vh-64px)] max-w-[calc(100vw-8px)] flex-col overflow-hidden rounded-l-xl border border-r-0 border-floating-border bg-floating-surface text-popover-foreground shadow-[-18px_20px_44px_rgba(0,0,0,0.46),inset_0_1px_0_rgba(255,255,255,0.04)] backdrop-blur-2xl ${resizing ? 'select-none' : ''}`}
+            style={
+              sidebarDocked
+                ? { width: '100%', height: prefs.sidebarHeight }
+                : { left: position.x, top: position.y, width: prefs.width, height: prefs.height }
+            }
+            className={
+              sidebarDocked
+                ? `relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg border border-border/70 bg-muted/20 text-popover-foreground ${resizing ? 'select-none' : ''}`
+                : `fixed z-[70] flex flex-col overflow-hidden rounded-xl border bg-floating-surface text-popover-foreground backdrop-blur-2xl ${dropTarget ? 'border-amber-500/80 ring-2 ring-amber-500/30' : 'border-floating-border'} ${dragging ? 'shadow-[0_24px_56px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.06)]' : 'shadow-[-18px_20px_44px_rgba(0,0,0,0.46),inset_0_1px_0_rgba(255,255,255,0.04)]'} ${resizing ? 'select-none' : ''}`
+            }
           >
-            <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 bg-muted/20 px-3">
+            <div
+              data-task-pool-drag-handle=""
+              title={
+                sidebarDocked
+                  ? '按住标题拖出到群聊任意位置'
+                  : '按住标题拖动卡片；拖到右侧协作区可合并'
+              }
+              onMouseDown={beginDrag}
+              className={`flex h-11 shrink-0 cursor-grab select-none items-center gap-1.5 border-b border-border/60 bg-muted/20 px-2.5 active:cursor-grabbing ${sidebarDocked ? 'rounded-t-lg' : ''}`}
+            >
+              <GripVertical aria-hidden className="size-3.5 shrink-0 text-muted-foreground/65" />
               <ListTodo className="size-4 shrink-0 text-amber-500" />
               <span className="truncate text-sm font-semibold tracking-tight">本群任务池</span>
               <span className="hidden truncate text-[10px] text-muted-foreground xl:inline">
-                后端实时同步
+                {sidebarDocked ? '已并入右侧' : '后端实时同步'}
               </span>
               <div className="ml-auto flex items-center gap-0.5">
                 <button
@@ -486,16 +798,18 @@ export function BotGroupTaskPool({
                 >
                   <RefreshCw className="size-3.5" />
                 </button>
-                <button
-                  type="button"
-                  aria-label={pinned ? '取消固定任务池' : '固定任务池'}
-                  aria-pressed={pinned}
-                  title={pinned ? '已固定：点击取消固定' : '固定：固定后可继续操作其他区域'}
-                  onClick={() => setPinned(!pinned)}
-                  className={`rounded-md p-1.5 transition-colors ${pinned ? 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/20' : 'text-muted-foreground hover:bg-foreground/10 hover:text-foreground'}`}
-                >
-                  {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-                </button>
+                {!sidebarDocked ? (
+                  <button
+                    type="button"
+                    aria-label={pinned ? '取消固定任务池' : '固定任务池'}
+                    aria-pressed={pinned}
+                    title={pinned ? '已固定：点击取消固定' : '固定：固定后可继续操作其他区域'}
+                    onClick={() => setPinned(!pinned)}
+                    className={`rounded-md p-1.5 transition-colors ${pinned ? 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/20' : 'text-muted-foreground hover:bg-foreground/10 hover:text-foreground'}`}
+                  >
+                    {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   aria-label="关闭任务池"
@@ -507,14 +821,19 @@ export function BotGroupTaskPool({
                 </button>
               </div>
             </div>
-            {pinned ? (
+            {sidebarDocked ? (
+              <div className="flex shrink-0 items-center gap-1.5 border-b border-amber-500/15 bg-amber-500/[0.06] px-3 py-1 text-[10px] text-amber-500/90">
+                <GripVertical className="size-2.5" />
+                已并入右侧协作区 · 按住标题可拖回群聊任意位置
+              </div>
+            ) : pinned ? (
               <div className="flex shrink-0 items-center gap-1.5 border-b border-amber-500/15 bg-amber-500/[0.06] px-3 py-1 text-[10px] text-amber-500/90">
                 <Pin className="size-2.5 fill-current" />
-                已固定 · 可继续操作其他区域，拖左边框或下边框调整大小
+                已固定 · 可继续操作其他区域 · 拖标题移动，拖到右侧可合并
               </div>
             ) : (
               <div className="flex shrink-0 items-center gap-1.5 border-b border-border/40 px-3 py-1 text-[10px] text-muted-foreground">
-                <span>右侧贴边 · 拖左边框或下边框可调整大小</span>
+                <span>群聊内浮动 · 拖标题移动，拖到右侧协作区可合并；拖边框调整大小</span>
               </div>
             )}
             <div
@@ -632,15 +951,17 @@ export function BotGroupTaskPool({
                 )
               })}
             </div>
-            <div
-              data-task-pool-resize="left"
-              role="separator"
-              aria-label="调整任务池宽度"
-              aria-orientation="vertical"
-              title="拖动调整宽度"
-              onMouseDown={beginResize('left')}
-              className="absolute inset-y-0 left-0 z-20 w-1.5 cursor-ew-resize transition-colors hover:bg-amber-500/50"
-            />
+            {!sidebarDocked ? (
+              <div
+                data-task-pool-resize="left"
+                role="separator"
+                aria-label="调整任务池宽度"
+                aria-orientation="vertical"
+                title="拖动调整宽度"
+                onMouseDown={beginResize('left')}
+                className="absolute inset-y-0 left-0 z-20 w-1.5 cursor-ew-resize transition-colors hover:bg-amber-500/50"
+              />
+            ) : null}
             <div
               data-task-pool-resize="bottom"
               role="separator"
@@ -650,29 +971,32 @@ export function BotGroupTaskPool({
               onMouseDown={beginResize('bottom')}
               className="absolute inset-x-0 bottom-0 z-20 h-1.5 cursor-ns-resize transition-colors hover:bg-amber-500/50"
             />
-            <div
-              data-task-pool-resize="corner"
-              aria-label="同时调整任务池宽度和高度"
-              title="拖动调整宽高"
-              onMouseDown={beginResize('corner')}
-              className="absolute bottom-0 left-0 z-30 size-4 cursor-nesw-resize"
-            >
-              <svg aria-hidden viewBox="0 0 16 16" className="size-4 text-muted-foreground/45">
-                <path
-                  d="M2 9v5h5M2 4v12M4 11v3h3"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.2"
-                />
-              </svg>
-            </div>
+            {!sidebarDocked ? (
+              <div
+                data-task-pool-resize="corner"
+                aria-label="同时调整任务池宽度和高度"
+                title="拖动调整宽高"
+                onMouseDown={beginResize('corner')}
+                className="absolute bottom-0 left-0 z-30 size-4 cursor-nesw-resize"
+              >
+                <svg aria-hidden viewBox="0 0 16 16" className="size-4 text-muted-foreground/45">
+                  <path
+                    d="M2 9v5h5M2 4v12M4 11v3h3"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                  />
+                </svg>
+              </div>
+            ) : null}
           </div>,
-          document.body
+          sidebarDocked ? sidebarSlot! : document.body
         )
       : null
   return (
     <>
       {trigger}
+      {sidebarOverlay}
       {panel}
     </>
   )
