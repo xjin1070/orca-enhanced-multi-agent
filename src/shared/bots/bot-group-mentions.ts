@@ -318,10 +318,10 @@ export function formatBotGroupAudience(
   }
   const { ids } = audience
   if (!audience.addressed && group.replyMode.kind === 'all') {
-    return t('bots.groups.allBots', 'All bots')
+    return t('bots.groups.allBots', 'All members')
   }
   if (ids.length === 0) {
-    return t('bots.groups.onlyWhenMentioned', 'Only when mentioned')
+    return t('bots.groups.onlyWhenMentioned', 'Only mentioned members')
   }
   if (ids.length === 1) {
     // A remote member is named by its key, so it is found among the room's members, not this
@@ -332,8 +332,8 @@ export function formatBotGroupAudience(
     )
   }
   return ids.length === roomMemberIds(group).length
-    ? t('bots.groups.allBotsCount', 'All bots · {{count}}', { count: ids.length })
-    : t('bots.groups.mentionedCount', '{{count}} mentioned', { count: ids.length })
+    ? t('bots.groups.allBotsCount', 'All members · {{count}}', { count: ids.length })
+    : t('bots.groups.mentionedCount', '{{count}} mentioned members', { count: ids.length })
 }
 
 /** The one bot a draft reaches, whose model and permissions the composer can show. */

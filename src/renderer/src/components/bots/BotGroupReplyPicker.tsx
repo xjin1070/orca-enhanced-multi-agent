@@ -100,7 +100,7 @@ export function BotGroupReplyPicker({
             onSelect={() => void choose({ kind: 'all' })}
           >
             <Users className="size-5 p-0.5 text-muted-foreground" />
-            {t('bots.groups.allBots', 'All bots')}
+            {t('bots.groups.allBots', 'All members')}
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem
             value="mentions"
@@ -108,7 +108,7 @@ export function BotGroupReplyPicker({
             onSelect={() => void choose({ kind: 'mentions' })}
           >
             <AtSign className="size-5 p-0.5 text-muted-foreground" />
-            {t('bots.groups.onlyWhenMentioned', 'Only when mentioned')}
+            {t('bots.groups.onlyWhenMentioned', 'Only mentioned members')}
           </DropdownMenuRadioItem>
           {bots.length ? <DropdownMenuSeparator /> : null}
           {bots.map((bot) => (
