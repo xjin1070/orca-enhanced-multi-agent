@@ -61,10 +61,13 @@ export function useBotGroupComposerRoom(
     [group, localBots, replyBotId]
   )
   // Model and permission controls belong to one bot, so they show only while exactly one would answer.
-  const recipientId = useSyncExternalStore(subscribeDraft, () => {
+  const draftRecipientId = useSyncExternalStore(subscribeDraft, () => {
     const draft = sentDraft(readNativeChatDraftCache(draftScope))
     return group && draft !== null ? botGroupSingleRecipient(draft, group, localBots) : null
   })
+  // Lead/strict designate exactly one responder. The composer's model, effort and permission controls
+  // must therefore follow that member's own session instead of a stale draft mention or previous recipient.
+  const recipientId = singleResponder ? singleResponderId : draftRecipientId
   // This computer's members, then bots on paired computers as the room saved them.
   const memberBots = useMemo(
     () => [
