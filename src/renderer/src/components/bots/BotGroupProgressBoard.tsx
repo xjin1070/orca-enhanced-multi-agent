@@ -83,13 +83,11 @@ function taskLabel(card: BotProgressCard): string {
 function MemberSessionDetails({
   sessionId,
   session,
-  offline,
-  cardKey
+  offline
 }: {
   sessionId: string | undefined
   session: BotGroupMemberSessionSnapshot | undefined
   offline: boolean
-  cardKey: string
 }): React.JSX.Element | null {
   if (!sessionId) return null
   const status = offline
@@ -130,9 +128,7 @@ function MemberSessionDetails({
           </span>
         ) : null}
       </div>
-      {session?.modelChoices?.length ? (
-        <MemberModelPicker session={session} cardKey={cardKey} />
-      ) : null}
+      {session?.modelChoices?.length ? <MemberModelPicker session={session} /> : null}
       {context ? (
         <div
           data-bot-session-context=""
@@ -223,16 +219,14 @@ function MemberStopControl({
   )
 }
 
-// Track which card owned the popover dismissed by an outside pointer. The same card may finish its
-// normal click-to-fold gesture; a different card only dismisses the popover and stays unchanged.
-let dismissedModelPicker: { cardKey: string; at: number } | null = null
+// While the model popover is open, an outside pointer only dismisses it. Suppress the click that
+// follows that dismissal so it cannot activate the underlying card or any other control.
+let lastModelPickerDismissedAt = 0
 
 function MemberModelPicker({
-  session,
-  cardKey
+  session
 }: {
   session: BotGroupMemberSessionSnapshot
-  cardKey: string
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -274,11 +268,12 @@ function MemberModelPicker({
     >
       <span>模型</span>
       <Popover
+        modal
         open={open}
         onOpenChange={(next) => {
           setOpen(next)
           if (!next) {
-            dismissedModelPicker = { cardKey, at: Date.now() }
+            lastModelPickerDismissedAt = Date.now()
             setQuery('')
           }
         }}
@@ -340,7 +335,7 @@ function MemberModelPicker({
                       setPendingModel(null)
                       if (outcome.accepted) {
                         // A model pick is a complete action: dismiss the menu instead of leaving it over the cards.
-                        dismissedModelPicker = null
+                        lastModelPickerDismissedAt = Date.now()
                         setOpen(false)
                         setQuery('')
                       } else {
@@ -664,11 +659,7 @@ function ProgressCard({
       tabIndex={0}
       title="点击卡片区域切换详细与原设置"
       onClick={(event) => {
-        if (dismissedModelPicker) {
-          const dismissed = dismissedModelPicker
-          dismissedModelPicker = null
-          if (Date.now() - dismissed.at < 350 && dismissed.cardKey !== card.key) return
-        }
+        if (Date.now() - lastModelPickerDismissedAt < 300) return
         if (
           (event.target as Element).closest(
             'button,a,input,select,textarea,label,[data-bot-progress-interactive]'
@@ -750,7 +741,6 @@ function ProgressCard({
               sessionId={sessionId}
               session={session}
               offline={card.status === 'offline'}
-              cardKey={card.key}
             />
           </div>
           {card.completedTask ? (
