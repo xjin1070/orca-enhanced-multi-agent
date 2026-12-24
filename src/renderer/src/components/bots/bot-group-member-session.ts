@@ -15,6 +15,10 @@ export type BotGroupMemberSessionSnapshot = {
   modelChoices?: readonly { value: string; label: string }[]
   /** Currently selected/effective model option value, when the provider reports one. */
   selectedModel?: string
+  /** Native stop is available for this member's current turn (may include its own child work). */
+  canStop: boolean
+  /** A stop request is already in flight. */
+  stopPressed: boolean
   /** Whether the provider accepts changing the model on this live session. */
   canSetModel?: boolean
   modelDisabledReason?: string
@@ -36,6 +40,9 @@ export type BotGroupMemberSessionSnapshot = {
   /** The provider's structured chat reports this member accepts the native `/clear` context reset. */
   canReset: boolean
   busy: boolean
+  /** Native stop availability; absent in older callers means false. */
+  canStop?: boolean
+  stopPressed?: boolean
 }
 
 /** Only an actual provider/applied model report counts; catalog defaults and guesses are not shown as running state. */
@@ -128,7 +135,9 @@ export function buildBotGroupMemberSessionSnapshot(input: {
         }
       : null,
     canReset: input.conversationCommands?.includes('clear') === true,
-    busy: input.busy
+    busy: input.busy,
+    canStop: input.canStop === true,
+    stopPressed: input.stopPressed === true
   }
 }
 
@@ -139,6 +148,7 @@ const modelActions = new Map<
   string,
   (model: string) => Promise<{ accepted: boolean; error: string | null }>
 >()
+const stopActions = new Map<string, () => Promise<{ accepted: boolean; error: string | null }>>()
 
 function emit(): void {
   for (const listener of listeners) listener()
@@ -228,9 +238,31 @@ export async function setBotGroupMemberModel(
   }
 }
 
+export function registerBotGroupMemberStopAction(
+  sessionId: string,
+  action: (() => Promise<{ accepted: boolean; error: string | null }>) | null
+): void {
+  if (action) stopActions.set(sessionId, action)
+  else stopActions.delete(sessionId)
+}
+
+/** Explicit user action only: stop this member's current turn, leaving its context and other members untouched. */
+export async function stopBotGroupMemberSession(
+  sessionId: string
+): Promise<{ accepted: boolean; error: string | null }> {
+  const action = stopActions.get(sessionId)
+  if (!action) return { accepted: false, error: '专属会话尚未连接或当前没有可停止的工作。' }
+  try {
+    return await action()
+  } catch (error) {
+    return { accepted: false, error: error instanceof Error ? error.message : '停止失败，请重试。' }
+  }
+}
+
 export function resetBotGroupMemberSessionStoreForTests(): void {
   snapshots.clear()
   actions.clear()
   modelActions.clear()
+  stopActions.clear()
   listeners.clear()
 }

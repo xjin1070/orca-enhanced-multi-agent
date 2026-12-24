@@ -90,9 +90,9 @@ export const BOT_GROUP_ONBOARDING_STEPS: readonly BotGroupOnboardingStep[] = [
   },
   {
     id: 'session',
-    title: '专属会话与手动重置',
-    body: '同一个 Bot 在每个协作组各有一份持续专属会话。需要清空当前协作组的上下文时，在详细卡上点「重置此 Bot 上下文」并确认。',
-    tip: '只影响当前协作组的这个 Bot；不会自动重置，也不影响其他协作组的会话。',
+    title: '专属会话：停止与手动重置',
+    body: '同一个 Bot 在每个协作组各有一份持续专属会话。某个成员正在执行且需要中止时，点它卡片标题行的红色「停止」按钮，只会停止该 Agent 的当前回合。需要另外清空当前协作组上下文时，在详细卡上点「重置此 Bot 上下文」并确认。',
+    tip: '停止不会重置上下文，也不影响其他成员或其他协作组的会话；模型切换与上下文重置是独立操作。',
     target: 'session-reset'
   },
   {

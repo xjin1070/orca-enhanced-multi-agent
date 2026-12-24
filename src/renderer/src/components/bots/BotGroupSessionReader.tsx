@@ -27,7 +27,8 @@ import {
   clearBotGroupMemberSession,
   publishBotGroupMemberSession,
   registerBotGroupMemberSessionAction,
-  registerBotGroupMemberModelAction
+  registerBotGroupMemberModelAction,
+  registerBotGroupMemberStopAction
 } from './bot-group-member-session'
 
 /** The question a member asked without stopping, as its own chat would show it. */
@@ -208,6 +209,8 @@ export const BotGroupSessionReader = memo(function BotGroupSessionReader({
         contextUsage: controller.contextUsage,
         messages: controller.messages,
         conversationCommands: controller.conversationCommands,
+        canStop: controller.canStop,
+        stopPressed: controller.stopPressed,
         busy:
           controller.isWorking ||
           controller.pending.length > 0 ||
@@ -249,6 +252,20 @@ export const BotGroupSessionReader = memo(function BotGroupSessionReader({
     })
     return () => registerBotGroupMemberModelAction(turn.sessionId, null)
   }, [turn.sessionId, controller.setStructuredOption])
+  useEffect(() => {
+    registerBotGroupMemberStopAction(turn.sessionId, async () => {
+      try {
+        await controller.stop()
+        return { accepted: true, error: null }
+      } catch (error) {
+        return {
+          accepted: false,
+          error: error instanceof Error ? error.message : '停止失败，请重试。'
+        }
+      }
+    })
+    return () => registerBotGroupMemberStopAction(turn.sessionId, null)
+  }, [turn.sessionId, controller.stop])
   return <NativeChatAsyncQuestionAnnouncement announcement={announcement} />
 })
 

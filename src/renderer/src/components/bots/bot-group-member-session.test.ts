@@ -6,8 +6,10 @@ import { compactionSizeText, readBotGroupCompactions } from './bot-group-compact
 import {
   buildBotGroupMemberSessionSnapshot,
   registerBotGroupMemberModelAction,
+  registerBotGroupMemberStopAction,
   registerBotGroupMemberSessionAction,
   setBotGroupMemberModel,
+  stopBotGroupMemberSession,
   reportedMemberModel,
   resetBotGroupMemberContext,
   resetBotGroupMemberSessionStoreForTests
@@ -221,6 +223,35 @@ describe('explicit per-member model selection', () => {
     expect(setter).toHaveBeenCalledWith('deepseek-v4')
     registerBotGroupMemberModelAction('session-model', null)
     await expect(setBotGroupMemberModel('session-model', 'deepseek-v4')).resolves.toMatchObject({
+      accepted: false
+    })
+  })
+})
+
+describe('explicit per-member stop', () => {
+  it('reports native stop availability and invokes only the registered stop action', async () => {
+    const snapshot = buildBotGroupMemberSessionSnapshot({
+      sessionId: 'session-stop',
+      agent: 'dsh',
+      status: 'ready',
+      isWorking: true,
+      optionSnapshot: [],
+      contextUsage: null,
+      messages: [],
+      busy: true,
+      canStop: true,
+      stopPressed: false
+    })
+    expect(snapshot).toMatchObject({ canStop: true, stopPressed: false })
+    const stop = vi.fn(async () => ({ accepted: true, error: null }))
+    registerBotGroupMemberStopAction('session-stop', stop)
+    await expect(stopBotGroupMemberSession('session-stop')).resolves.toEqual({
+      accepted: true,
+      error: null
+    })
+    expect(stop).toHaveBeenCalledTimes(1)
+    registerBotGroupMemberStopAction('session-stop', null)
+    await expect(stopBotGroupMemberSession('session-stop')).resolves.toMatchObject({
       accepted: false
     })
   })

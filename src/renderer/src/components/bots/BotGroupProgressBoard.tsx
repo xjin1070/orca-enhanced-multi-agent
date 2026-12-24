@@ -1,4 +1,4 @@
-import { Bot, Check, LoaderCircle, RotateCcw } from 'lucide-react'
+import { Bot, Check, LoaderCircle, RotateCcw, Square } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { cn } from '@/lib/class-names'
 import { botRefKey } from '@/lib/bot-hosts'
@@ -28,6 +28,7 @@ import {
 import {
   resetBotGroupMemberContext,
   setBotGroupMemberModel,
+  stopBotGroupMemberSession,
   useBotGroupMemberSession,
   type BotGroupMemberSessionSnapshot
 } from './bot-group-member-session'
@@ -163,6 +164,51 @@ function MemberSessionDetails({
       ) : null}
       {session?.canReset ? <MemberResetControl session={session} /> : null}
     </div>
+  )
+}
+
+/** Emergency stop for one member's current turn only; never resets its context or stops other Agents. */
+function MemberStopControl({
+  name,
+  session
+}: {
+  name: string
+  session: BotGroupMemberSessionSnapshot
+}): React.JSX.Element | null {
+  const [requested, setRequested] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (!session.canStop) return null
+  const stopping = requested || session.stopPressed
+  return (
+    <>
+      <button
+        type="button"
+        data-bot-stop-session={session.sessionId}
+        data-bot-progress-interactive=""
+        aria-label={`停止 ${name} 当前工作`}
+        title={error ?? '停止该 Agent 当前回合；不重置上下文，不影响其他成员'}
+        disabled={stopping}
+        onClick={() => {
+          setError(null)
+          setRequested(true)
+          void stopBotGroupMemberSession(session.sessionId).then((outcome) => {
+            if (!outcome.accepted) {
+              setRequested(false)
+              setError(outcome.error ?? '停止失败，请重试。')
+            }
+          })
+        }}
+        className="inline-flex shrink-0 items-center gap-0.5 rounded border border-rose-500/40 bg-rose-500/10 px-1.5 py-0.5 text-[9px] font-medium leading-3 text-rose-700 transition-colors hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-60 dark:text-rose-300"
+      >
+        <Square aria-hidden className="size-2 fill-current" />
+        {stopping ? '正在停止…' : '停止'}
+      </button>
+      {error ? (
+        <span role="alert" className="text-[9px] text-rose-600 dark:text-rose-300">
+          停止失败
+        </span>
+      ) : null}
+    </>
   )
 }
 
@@ -527,6 +573,7 @@ function ProgressCard({
             {badge}
           </span>
         ) : null}
+        {session ? <MemberStopControl name={card.name} session={session} /> : null}
         <ProgressViewModeControl name={card.name} mode={viewMode} onChange={onViewModeChange} />
         <span
           className={cn(
