@@ -211,11 +211,10 @@ export const BotGroupSessionReader = memo(function BotGroupSessionReader({
         conversationCommands: controller.conversationCommands,
         canStop: controller.canStop,
         stopPressed: controller.stopPressed,
-        busy:
-          controller.isWorking ||
-          controller.pending.length > 0 ||
-          controller.prompts.length > 0 ||
-          controller.queuedMessages.cards.length > 0
+        // Guard only reset while a native turn is actually stoppable/in flight. Pending prompts,
+        // queued cards and residual send bookkeeping can outlive an idle session or a restart;
+        // treating those as busy locked reset forever. The native /clear handler still validates.
+        busy: controller.canStop || controller.stopPressed
       }),
     [
       turn.sessionId,

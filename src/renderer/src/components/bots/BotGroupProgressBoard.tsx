@@ -305,7 +305,7 @@ function MemberResetControl({
           <RotateCcw aria-hidden className="mr-1 inline size-2.5" />
           重置此 Bot 上下文
         </button>
-        <span className="ml-1">当前仍在处理或排队，暂不可重置</span>
+        <span className="ml-1">当前正在执行，结束后可重置</span>
       </div>
     )
   }
