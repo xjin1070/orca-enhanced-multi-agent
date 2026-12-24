@@ -3,7 +3,7 @@ import type { NativeChatMessage } from '../../../../shared/native-chat/native-ch
 import {
   formatFileSize,
   humanizeBotFileSizeMessages,
-  humanizeByteSizeTables
+  humanizeByteSizes
 } from './bot-readable-file-sizes'
 
 describe('formatFileSize', () => {
@@ -18,7 +18,7 @@ describe('formatFileSize', () => {
   })
 })
 
-describe('humanizeByteSizeTables', () => {
+describe('humanizeByteSizes', () => {
   it('turns raw byte counts in the screenshot file table into readable KB/MB values', () => {
     const markdown = [
       '| 文件 | 大小 |',
@@ -31,7 +31,7 @@ describe('humanizeByteSizeTables', () => {
       '| `tiny.txt` | 949 B |',
       '| `already.txt` | 1.5 MB |'
     ].join('\n')
-    expect(humanizeByteSizeTables(markdown)).toBe(
+    expect(humanizeByteSizes(markdown)).toBe(
       [
         '| 文件 | 大小 |',
         '| --- | ---: |',
@@ -46,18 +46,25 @@ describe('humanizeByteSizeTables', () => {
     )
   })
 
-  it('accepts bytes wording and leaves prose and fenced examples alone', () => {
+  it('also converts bullets and prose but leaves non-byte units and fenced examples alone', () => {
     const text = [
+      '- `T10_桌面端演示_1080p_无声轨.mp4`：51,611,800 B',
+      '合计 127,696,585 B（约 121.8 MiB）',
       '总大小 56,811,182 B 不算表格',
       '| f.bin | 1,048,576 bytes |',
+      'network speed 12 b stays bits',
       '',
       '```',
       '| code | 56,811,182 B |',
       '```'
     ].join('\n')
-    expect(humanizeByteSizeTables(text)).toContain('总大小 56,811,182 B 不算表格')
-    expect(humanizeByteSizeTables(text)).toContain('| f.bin | 1 MB |')
-    expect(humanizeByteSizeTables(text)).toContain('| code | 56,811,182 B |')
+    const output = humanizeByteSizes(text)
+    expect(output).toContain('- `T10_桌面端演示_1080p_无声轨.mp4`：49.22 MB')
+    expect(output).toContain('合计 121.78 MB（约 121.8 MiB）')
+    expect(output).toContain('总大小 54.18 MB 不算表格')
+    expect(output).toContain('| f.bin | 1 MB |')
+    expect(output).toContain('network speed 12 b stays bits')
+    expect(output).toContain('| code | 56,811,182 B |')
   })
 })
 
