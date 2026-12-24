@@ -8,9 +8,12 @@ import { formatContextTokenCount } from '../../../../shared/native-chat/native-c
 import { compactionSizeText } from './bot-group-compaction'
 import { openBotGroupOnboardingTour } from './bot-group-onboarding-state'
 import {
+  ALL_AGENT_PROGRESS_VIEW_KEY,
   BOT_PROGRESS_VIEW_MODES,
+  allAgentsProgressViewMode,
   progressViewModeFor,
   readBotProgressViewModes,
+  unifiedBotProgressViewMode,
   writeBotProgressViewModes,
   type BotProgressViewMode
 } from './bot-group-progress-view'
@@ -256,18 +259,22 @@ const VIEW_MODE_TITLES: Record<BotProgressViewMode, string> = {
 function ProgressViewModeControl({
   name,
   mode,
-  onChange
+  onChange,
+  scope = 'card'
 }: {
   name: string
-  mode: BotProgressViewMode
+  /** null means visible Agents are mixed; no option is pressed until one is chosen. */
+  mode: BotProgressViewMode | null
   onChange: (mode: BotProgressViewMode) => void
+  scope?: 'card' | 'all'
 }): React.JSX.Element {
   return (
     <span
       role="group"
       aria-label={`${name} 的显示方式`}
-      data-bot-progress-view-control={mode}
-      data-bot-tour="card-view"
+      data-bot-progress-view-control={mode ?? 'mixed'}
+      data-bot-progress-all-view-control={scope === 'all' ? (mode ?? 'mixed') : undefined}
+      data-bot-tour={scope === 'card' ? 'card-view' : undefined}
       className="flex shrink-0 items-center rounded-md bg-muted/70 p-0.5"
     >
       {BOT_PROGRESS_VIEW_MODES.map((option) => {
@@ -458,7 +465,26 @@ export function BotGroupProgressBoard({
       return next
     })
   }, [])
+  const changeAllViewModes = useCallback((mode: BotProgressViewMode): void => {
+    setViewModes((current) => {
+      if (
+        current[ALL_AGENT_PROGRESS_VIEW_KEY] === mode &&
+        Object.keys(current).every(
+          (key) => key === ALL_AGENT_PROGRESS_VIEW_KEY && current[key] === mode
+        )
+      ) {
+        return current
+      }
+      const next = allAgentsProgressViewMode(mode)
+      writeBotProgressViewModes(next)
+      return next
+    })
+  }, [])
   if (cards.length === 0) return null
+  const unifiedViewMode = unifiedBotProgressViewMode(
+    viewModes,
+    cards.map((card) => card.key)
+  )
   const totals = botGroupProgressTotals(cards)
   return (
     <section
@@ -488,6 +514,15 @@ export function BotGroupProgressBoard({
             {totals.needsYou} 个需要你
           </span>
         ) : null}
+        <div className="ml-auto flex shrink-0 items-center gap-1" data-bot-progress-header-views="">
+          <span className="text-[10px] text-muted-foreground">全部</span>
+          <ProgressViewModeControl
+            name="全部 Agent"
+            mode={unifiedViewMode}
+            onChange={changeAllViewModes}
+            scope="all"
+          />
+        </div>
       </div>
       <div className="mt-0.5 pl-[22px] text-[11px] text-muted-foreground">
         任务合计 · 已完成 {totals.completed} · 未完成 {totals.unfinished}

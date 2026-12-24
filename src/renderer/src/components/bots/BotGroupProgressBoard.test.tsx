@@ -189,6 +189,68 @@ describe('BotGroupProgressBoard', () => {
     expect(reopened.container.querySelector('[data-bot-session-details]')).toBeTruthy()
     expect(readBotProgressViewModes()).toEqual({ 'local:a': 'detailed' })
   })
+
+  it('applies one panel-wide mode to all Agents, shows Mixed after a per-Agent override, and keeps it for later members', () => {
+    const reads = [read(alice, {}), read(bob, {})]
+    const group = {
+      members: [
+        { botId: 'a', sessionId: 'session-a' },
+        { botId: 'b', sessionId: 'session-b' }
+      ]
+    } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
+    const view = render(
+      <BotGroupProgressBoard members={[alice, bob]} reads={reads} group={group} />
+    )
+    const master = () => view.container.querySelector('[data-bot-progress-all-view-control]')
+    expect(master()?.getAttribute('data-bot-progress-all-view-control')).toBe('detailed')
+    expect(
+      screen.getByRole('button', { name: '全部 Agent：详细' }).getAttribute('aria-pressed')
+    ).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: '全部 Agent：折叠' }))
+    expect(master()?.getAttribute('data-bot-progress-all-view-control')).toBe('collapsed')
+    for (const card of view.container.querySelectorAll('[data-bot-progress-key]')) {
+      expect(card.getAttribute('data-bot-progress-view')).toBe('collapsed')
+    }
+    expect(readBotProgressViewModes()).toEqual({ '*': 'collapsed' })
+    fireEvent.click(screen.getByRole('button', { name: 'Alice：详细' }))
+    expect(master()?.getAttribute('data-bot-progress-all-view-control')).toBe('mixed')
+    expect(
+      screen.getByRole('button', { name: '全部 Agent：折叠' }).getAttribute('aria-pressed')
+    ).toBe('false')
+    expect(
+      screen.getByRole('button', { name: '全部 Agent：详细' }).getAttribute('aria-pressed')
+    ).toBe('false')
+    expect(
+      view.container
+        .querySelector('[data-bot-progress-key="local:a"]')
+        ?.getAttribute('data-bot-progress-view')
+    ).toBe('detailed')
+    expect(
+      view.container
+        .querySelector('[data-bot-progress-key="local:b"]')
+        ?.getAttribute('data-bot-progress-view')
+    ).toBe('collapsed')
+    expect(progressViewModeFor(readBotProgressViewModes(), 'new-later-member')).toBe('collapsed')
+    fireEvent.click(screen.getByRole('button', { name: '全部 Agent：精简' }))
+    expect(readBotProgressViewModes()).toEqual({ '*': 'compact' })
+    for (const card of view.container.querySelectorAll('[data-bot-progress-key]')) {
+      expect(card.getAttribute('data-bot-progress-view')).toBe('compact')
+    }
+    view.unmount()
+    const reopened = render(
+      <BotGroupProgressBoard members={[alice, bob]} reads={reads} group={group} />
+    )
+    expect(
+      reopened.container
+        .querySelector('[data-bot-progress-key="local:a"]')
+        ?.getAttribute('data-bot-progress-view')
+    ).toBe('compact')
+    expect(
+      reopened.container
+        .querySelector('[data-bot-progress-all-view-control]')
+        ?.getAttribute('data-bot-progress-all-view-control')
+    ).toBe('compact')
+  })
 })
 
 describe('bot progress view preference storage', () => {
