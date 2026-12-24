@@ -34,6 +34,18 @@ describe('reportedMemberModel', () => {
     expect(reportedMemberModel(modelOptions('unknown'))).toBeUndefined()
     expect(reportedMemberModel(modelOptions('default'))).toBeUndefined()
     expect(reportedMemberModel(modelOptions('unknown', true))).toBe('DeepSeek V4.1 Flash')
+    expect(
+      reportedMemberModel([
+        {
+          ...modelOptions('reported')[0]!,
+          kind: {
+            type: 'select',
+            currentValue: 'unknown',
+            choices: [{ value: 'unknown', label: 'unknown' }]
+          }
+        }
+      ] as unknown as SessionOptionDescriptor[])
+    ).toBeUndefined()
   })
 })
 
