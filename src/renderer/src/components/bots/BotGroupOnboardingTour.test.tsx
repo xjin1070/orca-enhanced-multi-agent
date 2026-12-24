@@ -85,5 +85,47 @@ describe('BotGroupOnboardingTour', () => {
       left: '50%',
       top: '50%'
     })
+    Object.defineProperty(window, 'innerWidth', { value: 1200, configurable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true })
+    expect(
+      isTourTargetRectVisible({
+        left: 100,
+        top: 200,
+        right: 300,
+        bottom: 230,
+        width: 200,
+        height: 30
+      })
+    ).toBe(true)
+    expect(
+      isTourTargetRectVisible({
+        left: 100,
+        top: -10,
+        right: 1500,
+        bottom: 160,
+        width: 1400,
+        height: 170
+      })
+    ).toBe(false)
+    expect(
+      isTourTargetRectVisible({
+        left: 100,
+        top: 790,
+        right: 200,
+        bottom: 820,
+        width: 100,
+        height: 30
+      })
+    ).toBe(false)
+    expect(
+      isTourTargetRectVisible({
+        left: 1100,
+        top: 200,
+        right: 1300,
+        bottom: 230,
+        width: 200,
+        height: 30
+      })
+    ).toBe(false)
   })
 })

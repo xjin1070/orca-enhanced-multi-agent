@@ -16,9 +16,9 @@ export type BotGroupMemberSessionSnapshot = {
   /** Currently selected/effective model option value, when the provider reports one. */
   selectedModel?: string
   /** Native stop is available for this member's current turn (may include its own child work). */
-  canStop: boolean
+  canStop?: boolean
   /** A stop request is already in flight. */
-  stopPressed: boolean
+  stopPressed?: boolean
   /** Thinking-level choices exposed by the provider for the selected model. */
   effortChoices?: readonly { value: string; label: string }[]
   selectedEffort?: string
@@ -44,9 +44,6 @@ export type BotGroupMemberSessionSnapshot = {
   /** The provider's structured chat reports this member accepts the native `/clear` context reset. */
   canReset: boolean
   busy: boolean
-  /** Native stop availability; absent in older callers means false. */
-  canStop?: boolean
-  stopPressed?: boolean
 }
 
 /** Only an actual provider/applied model report counts; catalog defaults and guesses are not shown as running state. */
@@ -76,6 +73,8 @@ export function buildBotGroupMemberSessionSnapshot(input: {
   messages: readonly NativeChatMessage[]
   conversationCommands?: readonly string[]
   busy: boolean
+  canStop?: boolean
+  stopPressed?: boolean
 }): BotGroupMemberSessionSnapshot {
   const usage = input.contextUsage
   const reportedContextModel =

@@ -2,7 +2,6 @@ import { Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  BOT_GROUP_ONBOARDING_STEPS,
   consumePendingBotGroupOnboardingTour,
   markBotGroupOnboardingSeen,
   onOpenBotGroupOnboardingTour,
