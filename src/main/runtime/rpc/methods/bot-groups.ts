@@ -14,6 +14,22 @@ import { discoverStoredBotGroups } from '../../../bots/bot-group-runtime-registr
 import { loadBotSubsystems } from '../../construction/bot-subsystems-slot'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import { defineMethod, type RpcContext } from '../core'
+import {
+  BotGroupAnnouncementPublish,
+  BotGroupAnnouncementAck,
+  BotGroupCollaborationRead,
+  BotGroupTaskCreate,
+  BotGroupTaskUpdate,
+  BotGroupTaskStop
+} from '../../../../shared/bots/bot-group-collaboration'
+import {
+  readCollaboration,
+  publishAnnouncement,
+  acknowledgeAnnouncement,
+  createTask,
+  updateTask,
+  stopTask
+} from './bot-group-collaboration'
 
 async function botGroups(runtime: OrcaRuntimeService) {
   return (await loadBotSubsystems()).runtimeBotGroups(runtime)
@@ -181,6 +197,95 @@ export const BOT_GROUP_METHODS = [
       context.runtime.bots.assertEnabled()
       const groups = await botGroups(context.runtime)
       return { group: await groups.renameThread(params) }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.collaboration.read',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupCollaborationRead,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      groups.store.get(params.groupId)
+      return readCollaboration(context.runtime, params.groupId)
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.announcement.publish',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupAnnouncementPublish,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      groups.store.get(params.groupId)
+      return {
+        snapshot: {
+          ...readCollaboration(context.runtime, params.groupId),
+          announcement: publishAnnouncement(context.runtime, params)
+        }
+      }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.announcement.ack',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupAnnouncementAck,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      groups.store.get(params.groupId)
+      acknowledgeAnnouncement(context.runtime, params)
+      return readCollaboration(context.runtime, params.groupId)
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.tasks.create',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupTaskCreate,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      groups.store.get(params.groupId)
+      return { snapshot: createTask(context.runtime, params) }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.tasks.update',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupTaskUpdate,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      groups.store.get(params.groupId)
+      return { snapshot: updateTask(context.runtime, params) }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.tasks.stop',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupTaskStop,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      groups.store.get(params.groupId)
+      const snapshot = await stopTask(
+        context.runtime,
+        (groupId, botId) => groups.stop(groupId, botId),
+        params
+      )
+      return { snapshot }
     }
   }),
   defineMethod({

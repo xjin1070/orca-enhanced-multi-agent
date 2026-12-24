@@ -119,7 +119,49 @@ export function useBotGroupComposerTransport(props: {
     try {
       const names = Object.fromEntries(bots.map((bot) => [bot.id, bot.name]))
       const config = workflow?.config ?? { mode: 'discuss' as const, leadBotId: null }
-      const outgoingText = workflowOutgoingText(config, names, text)
+      let outgoingText = workflowOutgoingText(config, names, text)
+      // Announcements are persistent per-group context. Deliver the full text only once to each
+      // member that has not acknowledged the current version, then record that receipt in the backend.
+      let announcementVersion = 0
+      let announcementRecipients: string[] = []
+      if (config.mode !== 'discuss') {
+        try {
+          const snapshot = await callBotRpc<{
+            announcement: {
+              version: number
+              title: string
+              text: string
+              attachments: { name: string }[]
+            } | null
+            reads: { botId: string; version: number }[]
+          }>(sendGroup, 'bots.groups.collaboration.read', { groupId: sendGroup.id })
+          const announcement = snapshot.announcement
+          const candidates =
+            config.mode === 'lead' || config.mode === 'strict'
+              ? config.leadBotId
+                ? [config.leadBotId]
+                : []
+              : sendGroup.members.map((member) => member.botId)
+          announcementRecipients = announcement
+            ? candidates.filter(
+                (botId) =>
+                  !snapshot.reads.some(
+                    (row) => row.botId === botId && row.version >= announcement.version
+                  )
+              )
+            : []
+          if (announcement && announcementRecipients.length > 0) {
+            announcementVersion = announcement.version
+            const attachmentLines =
+              announcement.attachments.length > 0
+                ? `\n公告附件：${announcement.attachments.map((file) => file.name).join('、')}`
+                : ''
+            outgoingText = `〔本群公告 v${announcement.version} · 仅首次阅读〕${announcement.title}\n${announcement.text}${attachmentLines}\n〔公告结束，以下是本轮任务〕\n${outgoingText}`
+          }
+        } catch {
+          /* announcement is auxiliary; never block the user's message on it */
+        }
+      }
       const { message } = await callBotRpc<{ message: BotGroupMessage }>(
         sendGroup,
         'bots.groups.send',
@@ -133,6 +175,15 @@ export function useBotGroupComposerTransport(props: {
           ...(images.length > 0 ? { images } : {})
         }
       )
+      if (announcementVersion > 0) {
+        for (const botId of announcementRecipients) {
+          void callBotRpc(sendGroup, 'bots.groups.announcement.ack', {
+            groupId: sendGroup.id,
+            botId,
+            version: announcementVersion
+          }).catch(() => {})
+        }
+      }
       recordBotGroupWorkflowDispatch(
         sendGroup.id,
         config,

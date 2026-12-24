@@ -1,0 +1,137 @@
+import * as z from 'zod'
+import { lazyZodSchema } from '../schema/lazy-zod-schema'
+
+export type BotGroupTaskStatus =
+  | 'pending'
+  | 'claimed'
+  | 'in_progress'
+  | 'blocked'
+  | 'review'
+  | 'done'
+  | 'stopped'
+  | 'failed'
+  | 'canceled'
+export type BotGroupTask = {
+  id: string
+  groupId: string
+  revision: number
+  title: string
+  description: string
+  status: BotGroupTaskStatus
+  assigneeBotId: string | null
+  progress: number
+  weight: number
+  priority: 'low' | 'normal' | 'high'
+  parentTaskId: string | null
+  createdAt: number
+  updatedAt: number
+  completedAt?: number
+  stoppedAt?: number
+}
+
+export type BotGroupAnnouncementAttachment = {
+  id: string
+  name: string
+  mime: string
+  bytes: number
+  kind: 'image' | 'archive' | 'document' | 'other'
+  dataBase64: string
+}
+export type BotGroupAnnouncement = {
+  groupId: string
+  version: number
+  title: string
+  text: string
+  attachments: BotGroupAnnouncementAttachment[]
+  publishedAt: number
+}
+export type BotGroupAnnouncementRead = {
+  groupId: string
+  botId: string
+  version: number
+  acknowledgedAt: number
+}
+export type BotGroupTaskPatch = Partial<
+  Pick<
+    BotGroupTask,
+    | 'title'
+    | 'description'
+    | 'status'
+    | 'assigneeBotId'
+    | 'progress'
+    | 'weight'
+    | 'priority'
+    | 'parentTaskId'
+  >
+>
+export type BotGroupCollaborationSnapshot = {
+  groupId: string
+  announcement: BotGroupAnnouncement | null
+  reads: BotGroupAnnouncementRead[]
+  tasks: BotGroupTask[]
+  totalProgress: number
+  updatedAt: number
+}
+
+const GroupId = lazyZodSchema(() => z.object({ groupId: z.string().min(1) }))
+const Attachment = lazyZodSchema(() =>
+  z.object({
+    name: z.string().min(1).max(255),
+    mime: z.string().max(160),
+    bytes: z.number().int().nonnegative(),
+    dataBase64: z.string().max(16_000_000)
+  })
+)
+export const BotGroupCollaborationRead = lazyZodSchema(() => GroupId)
+export const BotGroupAnnouncementPublish = lazyZodSchema(() =>
+  GroupId.extend({
+    expectedVersion: z.number().int().nonnegative(),
+    title: z.string().max(200),
+    text: z.string().max(30000),
+    attachments: z.array(Attachment).max(8)
+  })
+)
+export const BotGroupAnnouncementAck = lazyZodSchema(() =>
+  GroupId.extend({ botId: z.string().min(1), version: z.number().int().positive() })
+)
+const TaskId = lazyZodSchema(() => GroupId.extend({ taskId: z.string().min(1) }))
+const TaskPatch = lazyZodSchema(() =>
+  z.object({
+    title: z.string().min(1).max(200).optional(),
+    description: z.string().max(10000).optional(),
+    status: z
+      .enum([
+        'pending',
+        'claimed',
+        'in_progress',
+        'blocked',
+        'review',
+        'done',
+        'stopped',
+        'failed',
+        'canceled'
+      ])
+      .optional(),
+    assigneeBotId: z.string().min(1).nullable().optional(),
+    progress: z.number().min(0).max(100).optional(),
+    weight: z.number().min(0.1).max(100).optional(),
+    priority: z.enum(['low', 'normal', 'high']).optional(),
+    parentTaskId: z.string().min(1).nullable().optional()
+  })
+)
+export const BotGroupTaskCreate = lazyZodSchema(() =>
+  GroupId.extend({
+    title: z.string().min(1).max(200),
+    description: z.string().max(10000).optional(),
+    assigneeBotId: z.string().min(1).nullable().optional(),
+    parentTaskId: z.string().min(1).nullable().optional(),
+    weight: z.number().min(0.1).max(100).optional(),
+    priority: z.enum(['low', 'normal', 'high']).optional()
+  })
+)
+export const BotGroupTaskUpdate = lazyZodSchema(() =>
+  TaskId.extend({ expectedRevision: z.number().int().positive(), patch: TaskPatch })
+)
+export const BotGroupTaskStop = lazyZodSchema(() =>
+  TaskId.extend({ expectedRevision: z.number().int().positive() })
+)

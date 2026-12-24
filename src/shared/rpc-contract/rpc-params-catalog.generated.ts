@@ -21,6 +21,7 @@ import {
   BotGroupTurnRows,
   BotGroupUpdate
 } from '../bots/bot-group'
+import { BotGroupAnnouncementAck, BotGroupAnnouncementPublish, BotGroupCollaborationRead, BotGroupTaskCreate, BotGroupTaskStop, BotGroupTaskUpdate } from '../bots/bot-group-collaboration'
 import { BotOfferAnswerParams } from '../bots/bot-offer-answers'
 import {
   BotShareProvisionPhoneParams,
@@ -1565,6 +1566,9 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.googleSetup.read': GoogleSetupRead,
   'bots.googleSetup.start': GoogleSetupStart,
   'bots.googleSetup.write': GoogleSetupWrite,
+  'bots.groups.announcement.ack': BotGroupAnnouncementAck,
+  'bots.groups.announcement.publish': BotGroupAnnouncementPublish,
+  'bots.groups.collaboration.read': BotGroupCollaborationRead,
   'bots.groups.create': BotGroupCreate,
   'bots.groups.delete': BotGroupDelete,
   'bots.groups.list': null,
@@ -1574,6 +1578,9 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.groups.reorder': BotGroupReorder,
   'bots.groups.send': BotGroupSend,
   'bots.groups.stop': BotGroupStop,
+  'bots.groups.tasks.create': BotGroupTaskCreate,
+  'bots.groups.tasks.stop': BotGroupTaskStop,
+  'bots.groups.tasks.update': BotGroupTaskUpdate,
   'bots.groups.turnRows': BotGroupTurnRows,
   'bots.groups.update': BotGroupUpdate,
   'bots.imessage.setup': BotIMessageSetup,

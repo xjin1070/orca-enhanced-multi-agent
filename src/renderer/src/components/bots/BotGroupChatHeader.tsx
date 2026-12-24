@@ -5,6 +5,7 @@ import { botGroupFaces } from '../../../../shared/bots/bot-group-face-layout'
 import { BotAvatar } from './BotAvatar'
 import { BotGroupFaces } from './BotGroupFaces'
 import { BotGroupTraceModeControl } from './BotGroupTraceModeControl'
+import { BotGroupTaskPool } from './BotGroupTaskPool'
 import { BotGroupWorkflowControl } from './BotGroupWorkflowControl'
 import { useBotGroupMembers } from './use-bot-group-members'
 
@@ -41,6 +42,7 @@ export function BotGroupChatHeader({
           {title}
         </h2>
         <BotGroupTraceModeControl />
+        <BotGroupTaskPool group={group} members={members} />
       </div>
       {members.length > 0 ? (
         <div

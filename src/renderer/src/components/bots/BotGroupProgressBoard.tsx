@@ -15,6 +15,7 @@ import {
   useBotGroupWorkflow,
   type BotGroupWorkflowAssignment
 } from './bot-group-workflow'
+import { BotGroupAnnouncement } from './BotGroupAnnouncement'
 import { openBotGroupOnboardingTour } from './bot-group-onboarding-state'
 import {
   ALL_AGENT_PROGRESS_VIEW_KEY,
@@ -255,10 +256,6 @@ function MemberModelPicker({
           `${choice.label} ${choice.value}`.toLowerCase().includes(normalizedQuery)
         )
   const currentEffort = pendingEffort ?? session.selectedEffort ?? efforts[0]?.value ?? ''
-  const effortIndex = Math.max(
-    0,
-    efforts.findIndex((choice) => choice.value === currentEffort)
-  )
   const effortLabel =
     efforts.find((choice) => choice.value === currentEffort)?.label ?? currentEffort
   const busy = pendingModel !== null || pendingEffort !== null
@@ -868,93 +865,100 @@ export function BotGroupProgressBoard({
     cards.map((card) => card.key)
   )
   const totals = botGroupProgressTotals(cards)
+  const localMembers = members.filter((member) => member.hostId === group.hostId)
   return (
-    <section
-      aria-label="Agent 协作实时进度"
-      data-bot-group-progress-board=""
-      data-bot-tour="progress-board"
-      className="rounded-lg border border-border/70 bg-muted/30 p-2.5"
-    >
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-        <Bot aria-hidden className="size-3.5 text-muted-foreground" />
-        <h3 className="text-xs font-semibold text-foreground">Agent 协作</h3>
-        <button
-          type="button"
-          aria-label="打开 Agent 协作新手教程"
-          title="新手教程：认识 Agent 协作"
-          data-bot-tour="tour-help"
-          onClick={() => openBotGroupOnboardingTour()}
-          className="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-border/80 text-[10px] font-semibold leading-none text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
-        >
-          ?
-        </button>
-        <span className="text-[11px] text-muted-foreground">
-          {totals.working > 0 ? `${totals.working} 个工作中` : '暂无进行中'}
-        </span>
-        {totals.needsYou > 0 ? (
-          <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 dark:text-rose-300">
-            {totals.needsYou} 个需要你
-          </span>
-        ) : null}
-        <div className="ml-auto flex shrink-0 items-center gap-1" data-bot-progress-header-views="">
-          <span className="text-[10px] text-muted-foreground">全部</span>
-          <ProgressViewModeControl
-            name="全部 Agent"
-            mode={unifiedViewMode}
-            onChange={changeAllViewModes}
-            scope="all"
-          />
-        </div>
-      </div>
-      <div className="mt-0.5 pl-[22px] text-[11px] text-muted-foreground">
-        任务合计 · 已完成 {totals.completed} · 未完成 {totals.unfinished}
-        {workflow && workflow.config.mode !== 'discuss' ? (
-          <span
-            data-bot-workflow-active={workflow.config.mode}
-            className="ml-1 text-amber-700 dark:text-amber-300"
+    <div data-bot-collaboration-sidebar="" className="space-y-2">
+      <BotGroupAnnouncement group={group} members={localMembers} />
+      <section
+        aria-label="Agent 协作实时进度"
+        data-bot-group-progress-board=""
+        data-bot-tour="progress-board"
+        className="rounded-lg border border-border/70 bg-muted/30 p-2.5"
+      >
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <Bot aria-hidden className="size-3.5 text-muted-foreground" />
+          <h3 className="text-xs font-semibold text-foreground">Agent 协作</h3>
+          <button
+            type="button"
+            aria-label="打开 Agent 协作新手教程"
+            title="新手教程：认识 Agent 协作"
+            data-bot-tour="tour-help"
+            onClick={() => openBotGroupOnboardingTour()}
+            className="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-border/80 text-[10px] font-semibold leading-none text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
           >
-            · {BOT_GROUP_WORKFLOW_LABELS[workflow.config.mode]}
-            {(workflow.config.mode === 'lead' || workflow.config.mode === 'strict') &&
-            workflow.config.leadBotId
-              ? `（${workflow.config.mode === 'strict' ? '执行 Agent' : '主 Agent'}：${members.find((member) => member.id === workflow.config.leadBotId)?.name ?? '未选择'}）`
-              : ''}
+            ?
+          </button>
+          <span className="text-[11px] text-muted-foreground">
+            {totals.working > 0 ? `${totals.working} 个工作中` : '暂无进行中'}
           </span>
-        ) : null}
-      </div>
-      <ul className="mt-2 space-y-1.5">
-        {cards.map((card) => {
-          const bot = members.find((member) => `${member.hostId}:${member.id}` === card.key)
-          const sessionId = bot
-            ? group.members.find((member) => member.botId === bot.id)?.sessionId
-            : undefined
-          return (
-            <ProgressCard
-              key={card.key}
-              card={card}
-              sessionId={sessionId}
-              viewMode={adaptiveProgressViewMode(
-                progressViewModeFor(viewModes, card.key),
-                adaptiveOverrides[card.key]
-              )}
-              onViewModeChange={(mode) => changeViewMode(card.key, mode)}
-              onAdaptiveToggle={() => toggleAdaptive(card.key)}
-              badge={
-                workflow && workflow.config.leadBotId === bot?.id
-                  ? workflow.config.mode === 'lead'
-                    ? '主 Agent'
-                    : workflow.config.mode === 'strict'
-                      ? '执行 Agent'
-                      : null
-                  : null
-              }
-              assignment={bot ? workflow?.assignments[bot.id] : undefined}
-              waitingForLead={
-                workflow?.config.mode === 'lead' && workflow.config.leadBotId !== bot?.id
-              }
+          {totals.needsYou > 0 ? (
+            <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 dark:text-rose-300">
+              {totals.needsYou} 个需要你
+            </span>
+          ) : null}
+          <div
+            className="ml-auto flex shrink-0 items-center gap-1"
+            data-bot-progress-header-views=""
+          >
+            <span className="text-[10px] text-muted-foreground">全部</span>
+            <ProgressViewModeControl
+              name="全部 Agent"
+              mode={unifiedViewMode}
+              onChange={changeAllViewModes}
+              scope="all"
             />
-          )
-        })}
-      </ul>
-    </section>
+          </div>
+        </div>
+        <div className="mt-0.5 pl-[22px] text-[11px] text-muted-foreground">
+          任务合计 · 已完成 {totals.completed} · 未完成 {totals.unfinished}
+          {workflow && workflow.config.mode !== 'discuss' ? (
+            <span
+              data-bot-workflow-active={workflow.config.mode}
+              className="ml-1 text-amber-700 dark:text-amber-300"
+            >
+              · {BOT_GROUP_WORKFLOW_LABELS[workflow.config.mode]}
+              {(workflow.config.mode === 'lead' || workflow.config.mode === 'strict') &&
+              workflow.config.leadBotId
+                ? `（${workflow.config.mode === 'strict' ? '执行 Agent' : '主 Agent'}：${members.find((member) => member.id === workflow.config.leadBotId)?.name ?? '未选择'}）`
+                : ''}
+            </span>
+          ) : null}
+        </div>
+        <ul className="mt-2 space-y-1.5">
+          {cards.map((card) => {
+            const bot = members.find((member) => `${member.hostId}:${member.id}` === card.key)
+            const sessionId = bot
+              ? group.members.find((member) => member.botId === bot.id)?.sessionId
+              : undefined
+            return (
+              <ProgressCard
+                key={card.key}
+                card={card}
+                sessionId={sessionId}
+                viewMode={adaptiveProgressViewMode(
+                  progressViewModeFor(viewModes, card.key),
+                  adaptiveOverrides[card.key]
+                )}
+                onViewModeChange={(mode) => changeViewMode(card.key, mode)}
+                onAdaptiveToggle={() => toggleAdaptive(card.key)}
+                badge={
+                  workflow && workflow.config.leadBotId === bot?.id
+                    ? workflow.config.mode === 'lead'
+                      ? '主 Agent'
+                      : workflow.config.mode === 'strict'
+                        ? '执行 Agent'
+                        : null
+                    : null
+                }
+                assignment={bot ? workflow?.assignments[bot.id] : undefined}
+                waitingForLead={
+                  workflow?.config.mode === 'lead' && workflow.config.leadBotId !== bot?.id
+                }
+              />
+            )
+          })}
+        </ul>
+      </section>
+    </div>
   )
 }
