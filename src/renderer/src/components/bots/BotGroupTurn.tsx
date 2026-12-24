@@ -56,6 +56,7 @@ import { useBotGroupTraceMode } from './bot-group-trace-mode'
 import { BotGroupCollapsedOutput } from './BotGroupCollapsedOutput'
 import { useBotGroupOutputCollapsed } from './bot-group-collapsed-output'
 import { summarizeBotGroupOutput } from './bot-group-output-summary'
+import { humanizeBotFileSizeMessages } from './bot-readable-file-sizes'
 import { extractBotOutputFiles } from './bot-output-files'
 import { BotGroupOutputFiles } from './BotGroupOutputFiles'
 const noItems: never[] = []
@@ -242,6 +243,8 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
   useBotGroupTranscriptRows(roomRows, turn.operationId, quiet ? noItems : scope.messages, replyBot)
   const subagentOpen = scope.agentId !== null
   const scopeMessages = scope.messages
+  // Readable file sizes are a display-only projection; stored replies and summaries keep raw bytes.
+  const displayMessages = useMemo(() => humanizeBotFileSizeMessages(scopeMessages), [scopeMessages])
   const subagentHeads = scope.heads
   const expandedKeys = useMemo(
     () => (expanded ? new Set([turn.operationId]) : new Set<string>()),
@@ -250,9 +253,9 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
   const slots = useMemo(
     () =>
       buildNativeChatTranscriptSlots({
-        messages: scopeMessages,
+        messages: displayMessages,
         // A subagent's own rows sit in no turn of the room's.
-        turnKeys: scopeMessages.map(() => (subagentOpen ? undefined : turn.operationId)),
+        turnKeys: displayMessages.map(() => (subagentOpen ? undefined : turn.operationId)),
         liveTurnKey: working && !subagentOpen ? turn.operationId : undefined,
         receipts: projection.receipts,
         turnStatuses: {
@@ -267,7 +270,7 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
         botAnswers: true
       }),
     [
-      scopeMessages,
+      displayMessages,
       subagentOpen,
       turn.operationId,
       working,
