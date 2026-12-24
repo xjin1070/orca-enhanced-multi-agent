@@ -27,7 +27,7 @@ describe('prototype Agent Collaboration workflow modes', () => {
     setBotGroupWorkflowMode('g', 'lead', 'ds')
     expect(botGroupWorkflowState('g').config).toEqual({ mode: 'lead', leadBotId: 'ds' })
     expect(workflowOutgoingText(botGroupWorkflowState('g').config, names, '写论文')).toContain(
-      '@DS〔主 Agent 统筹〕'
+      '@DS 〔主 Agent 统筹〕'
     )
     recordBotGroupWorkflowDispatch(
       'g',
@@ -51,7 +51,7 @@ describe('prototype Agent Collaboration workflow modes', () => {
     setBotGroupWorkflowMode('claim-room', 'claim')
     expect(
       workflowOutgoingText(botGroupWorkflowState('claim-room').config, names, '做设计')
-    ).toContain('@everyone〔成员自主认领〕')
+    ).toContain('@everyone 〔成员自主认领〕')
     recordBotGroupWorkflowDispatch(
       'claim-room',
       botGroupWorkflowState('claim-room').config,
@@ -64,7 +64,7 @@ describe('prototype Agent Collaboration workflow modes', () => {
     setBotGroupWorkflowMode('claim-room', 'arena')
     expect(
       workflowOutgoingText(botGroupWorkflowState('claim-room').config, names, '做设计')
-    ).toContain('@everyone〔并行评比〕')
+    ).toContain('@everyone 〔并行评比〕')
     recordBotGroupWorkflowDispatch(
       'claim-room',
       botGroupWorkflowState('claim-room').config,
@@ -84,7 +84,7 @@ describe('prototype Agent Collaboration workflow modes', () => {
     const config = botGroupWorkflowState('strict-room').config
     expect(config).toEqual({ mode: 'strict', leadBotId: 'ds' })
     const outgoing = workflowOutgoingText(config, names, '总结这个函数')
-    expect(outgoing).toContain('@DS〔严格省流〕')
+    expect(outgoing).toContain('@DS 〔严格省流〕')
     expect(outgoing).toContain('不转交、不@其他成员')
     expect(outgoing).toContain('不要探索性读取、重复验证或过程汇报')
     expect(outgoing).not.toContain('@everyone')

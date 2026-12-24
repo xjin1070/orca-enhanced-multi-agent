@@ -152,16 +152,16 @@ export function workflowOutgoingText(
   if (config.mode === 'lead' && config.leadBotId) {
     const lead = botNames[config.leadBotId]
     if (!lead) return text
-    return `@${lead}〔主 Agent 统筹〕请先拆解任务、明确负责人和交付顺序，协调成员完成后验收并汇总给主人：\n${text}`
+    return `@${lead} 〔主 Agent 统筹〕请先拆解任务、明确负责人和交付顺序，协调成员完成后验收并汇总给主人：\n${text}`
   }
   if (config.mode === 'claim')
-    return `@everyone〔成员自主认领〕请先说明你准备认领的部分并避免重复工作，完成后汇报交付物和状态：\n${text}`
+    return `@everyone 〔成员自主认领〕请先说明你准备认领的部分并避免重复工作，完成后汇报交付物和状态：\n${text}`
   if (config.mode === 'arena')
-    return `@everyone〔并行评比〕请各自独立完成同一任务，提交方案、成品文件和验证结果，供主人比较后选择：\n${text}`
+    return `@everyone 〔并行评比〕请各自独立完成同一任务，提交方案、成品文件和验证结果，供主人比较后选择：\n${text}`
   if (config.mode === 'strict' && config.leadBotId) {
     const target = botNames[config.leadBotId]
     if (target)
-      return `@${target}〔严格省流〕只由你直接回答，不转交、不@其他成员。不要探索性读取、重复验证或过程汇报；仅执行必要的最少工具调用，用最短的准确答案回复：\n${text}`
+      return `@${target} 〔严格省流〕只由你直接回答，不转交、不@其他成员。不要探索性读取、重复验证或过程汇报；仅执行必要的最少工具调用，用最短的准确答案回复：\n${text}`
   }
   return text
 }
