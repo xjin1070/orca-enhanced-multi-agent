@@ -177,17 +177,22 @@ function MemberStopControl({
 }): React.JSX.Element | null {
   const [requested, setRequested] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  if (!session.canStop) return null
   const stopping = requested || session.stopPressed
+  const enabled = (session.canStop || stopping) && !stopping
   return (
     <>
       <button
         type="button"
         data-bot-stop-session={session.sessionId}
         data-bot-progress-interactive=""
-        aria-label={`停止 ${name} 当前工作`}
-        title={error ?? '停止该 Agent 当前回合；不重置上下文，不影响其他成员'}
-        disabled={stopping}
+        aria-label={session.canStop ? `停止 ${name} 当前工作` : `${name} 当前没有可停止的工作`}
+        title={
+          error ??
+          (session.canStop
+            ? '停止该 Agent 当前回合；不重置上下文，不影响其他成员'
+            : '当前没有可停止的工作；Agent 正在执行时此按钮会亮起并可点击')
+        }
+        disabled={!enabled}
         onClick={() => {
           setError(null)
           setRequested(true)
@@ -198,7 +203,7 @@ function MemberStopControl({
             }
           })
         }}
-        className="inline-flex shrink-0 items-center gap-0.5 rounded border border-rose-500/40 bg-rose-500/10 px-1.5 py-0.5 text-[9px] font-medium leading-3 text-rose-700 transition-colors hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-60 dark:text-rose-300"
+        className={`inline-flex shrink-0 items-center gap-0.5 rounded border px-1.5 py-0.5 text-[9px] font-medium leading-3 transition-colors disabled:cursor-not-allowed ${session.canStop || stopping ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 dark:text-rose-300' : 'border-border/70 bg-background/50 text-muted-foreground opacity-70'} disabled:opacity-60`}
       >
         <Square aria-hidden className="size-2 fill-current" />
         {stopping ? '正在停止…' : '停止'}
@@ -300,7 +305,7 @@ function MemberResetControl({
           <RotateCcw aria-hidden className="mr-1 inline size-2.5" />
           重置此 Bot 上下文
         </button>
-        <span className="ml-1">当前正在工作，结束后可重置</span>
+        <span className="ml-1">当前仍在处理或排队，暂不可重置</span>
       </div>
     )
   }
