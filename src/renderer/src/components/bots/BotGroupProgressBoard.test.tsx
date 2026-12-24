@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Bot } from '../../../../shared/bot-types'
 import type { MemberRead } from './use-bot-group-items'
@@ -8,9 +8,16 @@ import {
   publishBotGroupMemberSession,
   resetBotGroupMemberSessionStoreForTests
 } from './bot-group-member-session'
+import {
+  isBotProgressViewMode,
+  progressViewModeFor,
+  readBotProgressViewModes,
+  writeBotProgressViewModes
+} from './bot-group-progress-view'
 
 afterEach(() => {
   cleanup()
+  window.localStorage.clear()
   resetBotGroupMemberSessionStoreForTests()
 })
 
@@ -87,7 +94,7 @@ describe('BotGroupProgressBoard', () => {
     const { container } = render(
       <BotGroupProgressBoard members={[bob, alice]} reads={reads} group={group} />
     )
-    expect(screen.getByRole('heading', { name: 'Bot 进度' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Agent 协作' })).toBeTruthy()
     expect(screen.getByText('1 个工作中')).toBeTruthy()
     expect(screen.getByText('1 个需要你')).toBeTruthy()
     expect(screen.getByText('任务合计 · 已完成 1 · 未完成 2')).toBeTruthy()
@@ -112,5 +119,91 @@ describe('BotGroupProgressBoard', () => {
       'local:a',
       'local:b'
     ])
+  })
+
+  it('offers collapsed, compact and detailed views per Agent, persists each independently and keeps others unchanged', () => {
+    const reads = [read(alice, {}), read(bob, {})]
+    publishBotGroupMemberSession({
+      sessionId: 'session-a',
+      agent: 'dsh',
+      status: 'ready',
+      isWorking: false,
+      modelLabel: 'DeepSeek V4.1 Flash',
+      context: { usedTokens: 262500, windowTokens: 1048576, percentage: 25, estimated: true },
+      compactions: 6,
+      latestCompaction: { tokensBefore: 56700, tokensAfter: 26200, idle: false },
+      canReset: true,
+      busy: false
+    })
+    const group = {
+      members: [
+        { botId: 'a', sessionId: 'session-a' },
+        { botId: 'b', sessionId: 'session-b' }
+      ]
+    } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
+    const view = render(
+      <BotGroupProgressBoard members={[alice, bob]} reads={reads} group={group} />
+    )
+    const card = () =>
+      view.container.querySelector('[data-bot-progress-key="local:a"]') as HTMLElement
+    expect(card().getAttribute('data-bot-progress-view')).toBe('detailed')
+    expect(card().querySelector('[data-bot-session-details]')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Alice：折叠' }))
+    expect(card().getAttribute('data-bot-progress-view')).toBe('collapsed')
+    expect(card().querySelector('[data-bot-session-details]')).toBeNull()
+    expect(card().querySelector('[data-bot-progress-compact]')).toBeNull()
+    expect(card().textContent).not.toContain('进行中 0')
+    expect(
+      view.container
+        .querySelector('[data-bot-progress-key="local:b"]')
+        ?.getAttribute('data-bot-progress-view')
+    ).toBe('detailed')
+    fireEvent.click(screen.getByRole('button', { name: 'Alice：精简' }))
+    expect(card().getAttribute('data-bot-progress-view')).toBe('compact')
+    const compact = card().querySelector('[data-bot-progress-compact]')
+    expect(compact?.textContent).toContain('已完成 0')
+    expect(compact?.textContent).toContain('上下文约 25%')
+    expect(compact?.textContent).toContain('已压缩 6 次')
+    expect(card().querySelector('[data-bot-session-details]')).toBeNull()
+    expect(card().querySelector('[data-bot-session-reset]')).toBeNull()
+    expect(
+      view.container
+        .querySelector('[data-bot-progress-key="local:b"]')
+        ?.getAttribute('data-bot-progress-view')
+    ).toBe('detailed')
+    view.unmount()
+    const reopened = render(
+      <BotGroupProgressBoard members={[alice, bob]} reads={reads} group={group} />
+    )
+    expect(
+      reopened.container
+        .querySelector('[data-bot-progress-key="local:a"]')
+        ?.getAttribute('data-bot-progress-view')
+    ).toBe('compact')
+    fireEvent.click(screen.getByRole('button', { name: 'Alice：详细' }))
+    expect(
+      reopened.container
+        .querySelector('[data-bot-progress-key="local:a"]')
+        ?.getAttribute('data-bot-progress-view')
+    ).toBe('detailed')
+    expect(reopened.container.querySelector('[data-bot-session-details]')).toBeTruthy()
+    expect(readBotProgressViewModes()).toEqual({ 'local:a': 'detailed' })
+  })
+})
+
+describe('bot progress view preference storage', () => {
+  it('defaults to detailed, round-trips per-card modes and ignores invalid entries', () => {
+    expect(progressViewModeFor({}, 'a')).toBe('detailed')
+    writeBotProgressViewModes({ a: 'compact', b: 'collapsed' })
+    expect(readBotProgressViewModes()).toEqual({ a: 'compact', b: 'collapsed' })
+    expect(isBotProgressViewMode('detailed')).toBe(true)
+    expect(isBotProgressViewMode('expanded')).toBe(false)
+    window.localStorage.setItem(
+      'agftk.qkznjcooxw.tkzqrvk-aqx-v2',
+      JSON.stringify({ a: 'collapsed', bad: 'tiny' })
+    )
+    expect(readBotProgressViewModes()).toEqual({ a: 'collapsed' })
+    window.localStorage.setItem('agftk.qkznjcooxw.tkzqrvk-aqx-v2', '{broken')
+    expect(readBotProgressViewModes()).toEqual({})
   })
 })

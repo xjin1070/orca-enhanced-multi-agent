@@ -1,0 +1,42 @@
+export const BOT_PROGRESS_VIEW_MODES = ['collapsed', 'compact', 'detailed'] as const
+export type BotProgressViewMode = (typeof BOT_PROGRESS_VIEW_MODES)[number]
+export const DEFAULT_BOT_PROGRESS_VIEW_MODE: BotProgressViewMode = 'detailed'
+
+// Per-renderer-profile preference: every member card remembers its own display mode.
+const STORAGE_KEY = 'agftk.qkznjcooxw.tkzqrvk-aqx-v2'
+
+export function isBotProgressViewMode(value: unknown): value is BotProgressViewMode {
+  return typeof value === 'string' && (BOT_PROGRESS_VIEW_MODES as readonly string[]).includes(value)
+}
+
+export function readBotProgressViewModes(): Readonly<Record<string, BotProgressViewMode>> {
+  try {
+    if (typeof localStorage === 'undefined') return {}
+    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const modes: Record<string, BotProgressViewMode> = {}
+    for (const [key, value] of Object.entries(parsed))
+      if (isBotProgressViewMode(value)) modes[key] = value
+    return modes
+  } catch {
+    return {}
+  }
+}
+
+export function writeBotProgressViewModes(
+  modes: Readonly<Record<string, BotProgressViewMode>>
+): void {
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(modes))
+  } catch {
+    // Storage may be unavailable in hardened profiles; the choice still applies in memory for this mount.
+  }
+}
+
+export function progressViewModeFor(
+  modes: Readonly<Record<string, BotProgressViewMode>>,
+  cardKey: string
+): BotProgressViewMode {
+  return modes[cardKey] ?? DEFAULT_BOT_PROGRESS_VIEW_MODE
+}

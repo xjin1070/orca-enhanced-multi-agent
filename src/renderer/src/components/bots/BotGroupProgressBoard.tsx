@@ -1,11 +1,18 @@
 import { Bot, Check, LoaderCircle, RotateCcw } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { cn } from '@/lib/class-names'
 import { botRefKey } from '@/lib/bot-hosts'
 import type { Bot as BotRecord } from '../../../../shared/bot-types'
 import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-group'
 import { formatContextTokenCount } from '../../../../shared/native-chat/native-chat-context-usage-summary'
 import { compactionSizeText } from './bot-group-compaction'
+import {
+  BOT_PROGRESS_VIEW_MODES,
+  progressViewModeFor,
+  readBotProgressViewModes,
+  writeBotProgressViewModes,
+  type BotProgressViewMode
+} from './bot-group-progress-view'
 import {
   resetBotGroupMemberContext,
   useBotGroupMemberSession,
@@ -59,12 +66,13 @@ function taskLabel(card: BotProgressCard): string {
 
 function MemberSessionDetails({
   sessionId,
+  session,
   offline
 }: {
   sessionId: string | undefined
+  session: BotGroupMemberSessionSnapshot | undefined
   offline: boolean
 }): React.JSX.Element | null {
-  const session = useBotGroupMemberSession(sessionId)
   if (!sessionId) return null
   const status = offline
     ? { label: '专属会话 · 当前离线', tone: 'text-muted-foreground', dot: 'bg-muted-foreground/40' }
@@ -230,18 +238,107 @@ function MemberResetControl({
   )
 }
 
+const VIEW_MODE_LABELS: Record<BotProgressViewMode, string> = {
+  collapsed: '折叠',
+  compact: '精简',
+  detailed: '详细'
+}
+
+const VIEW_MODE_TITLES: Record<BotProgressViewMode, string> = {
+  collapsed: '折叠：只显示名称和状态',
+  compact: '精简：只显示任务计数和上下文摘要',
+  detailed: '详细：显示任务、专属会话、压缩与重置'
+}
+
+function ProgressViewModeControl({
+  name,
+  mode,
+  onChange
+}: {
+  name: string
+  mode: BotProgressViewMode
+  onChange: (mode: BotProgressViewMode) => void
+}): React.JSX.Element {
+  return (
+    <span
+      role="group"
+      aria-label={`${name} 的显示方式`}
+      data-bot-progress-view-control={mode}
+      className="flex shrink-0 items-center rounded-md bg-muted/70 p-0.5"
+    >
+      {BOT_PROGRESS_VIEW_MODES.map((option) => {
+        const selected = option === mode
+        return (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={selected}
+            aria-label={`${name}：${VIEW_MODE_LABELS[option]}`}
+            title={VIEW_MODE_TITLES[option].trim()}
+            onClick={() => onChange(option)}
+            className={cn(
+              'rounded px-1 py-0.5 text-[9px] leading-3 transition-colors',
+              selected
+                ? 'bg-foreground/15 font-semibold text-foreground shadow-sm'
+                : 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground'
+            )}
+          >
+            {VIEW_MODE_LABELS[option]}
+          </button>
+        )
+      })}
+    </span>
+  )
+}
+
+function CompactProgressSummary({
+  card,
+  session
+}: {
+  card: BotProgressCard
+  session: BotGroupMemberSessionSnapshot | undefined
+}): React.JSX.Element {
+  const context = session?.context ?? null
+  return (
+    <div
+      data-bot-progress-compact=""
+      className="mt-0.5 flex flex-wrap items-center gap-x-1.5 pl-3 text-[11px] leading-4 text-muted-foreground"
+    >
+      <span>进行中 {card.inProgress}</span>
+      <span>· 已完成 {card.completed}</span>
+      <span>· 未完成 {card.unfinished}</span>
+      {context ? (
+        <span>
+          · 上下文{context.estimated ? '约 ' : ' '}
+          {Math.round(context.percentage)}%
+        </span>
+      ) : null}
+      {session && session.compactions > 0 ? (
+        <span className="text-amber-700 dark:text-amber-300">
+          · 已压缩{session.compactions > 1 ? ` ${session.compactions} 次` : ''}
+        </span>
+      ) : null}
+    </div>
+  )
+}
 function ProgressCard({
   card,
-  sessionId
+  sessionId,
+  viewMode,
+  onViewModeChange
 }: {
   card: BotProgressCard
   sessionId: string | undefined
+  viewMode: BotProgressViewMode
+  onViewModeChange: (mode: BotProgressViewMode) => void
 }): React.JSX.Element {
   const meta = STATUS_META[card.status]
+  const session = useBotGroupMemberSession(sessionId)
   return (
     <li
       data-bot-progress={card.status}
       data-bot-progress-key={card.key}
+      data-bot-progress-view={viewMode}
       className="rounded-md border border-border/60 bg-background/60 px-2 py-1.5"
     >
       <div className="flex min-w-0 items-center gap-1.5">
@@ -256,6 +353,7 @@ function ProgressCard({
         >
           {card.name}
         </span>
+        <ProgressViewModeControl name={card.name} mode={viewMode} onChange={onViewModeChange} />
         <span
           className={cn(
             'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium leading-4',
@@ -265,44 +363,54 @@ function ProgressCard({
           {meta.label}
         </span>
       </div>
-      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 pl-3 text-[11px] leading-4 text-muted-foreground">
-        <span>进行中 {card.inProgress}</span>
-        <span>已完成 {card.completed}</span>
-        <span>未完成 {card.unfinished}</span>
-        {card.waiting > 0 ? <span>等待 {card.waiting}</span> : null}
-        {card.workingSessions > 0 ? (
-          <span className="text-amber-700 dark:text-amber-300">
-            活动会话 {card.workingSessions}
-          </span>
-        ) : null}
-      </div>
-      <div className="mt-1 flex min-w-0 items-start gap-1 pl-3 text-[11px] leading-4">
-        {card.currentTask ? (
-          <>
-            <span className="shrink-0 text-muted-foreground">当前任务</span>
-            <span className="min-w-0 break-words text-foreground" title={taskLabel(card)}>
-              #{card.currentTask.number} {card.currentTask.title}
-            </span>
-          </>
-        ) : (
-          <span className="text-muted-foreground">{taskLabel(card)}</span>
-        )}
-      </div>
-      <div className="pl-3">
-        <MemberSessionDetails sessionId={sessionId} offline={card.status === 'offline'} />
-      </div>
-      {card.completedTask ? (
-        <div className="mt-0.5 flex min-w-0 items-start gap-1 pl-3 text-[11px] leading-4 text-muted-foreground">
-          <Check aria-hidden className="mt-0.5 size-3 shrink-0 text-emerald-500" />
-          <span className="shrink-0">最近完成</span>
-          <span
-            className="min-w-0 break-words"
-            title={`最近完成 #${card.completedTask.number}：${card.completedTask.title}`}
-          >
-            #{card.completedTask.number} {card.completedTask.title}
-          </span>
-        </div>
-      ) : null}
+      {viewMode === 'collapsed' ? null : viewMode === 'compact' ? (
+        <CompactProgressSummary card={card} session={session} />
+      ) : (
+        <>
+          <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 pl-3 text-[11px] leading-4 text-muted-foreground">
+            <span>进行中 {card.inProgress}</span>
+            <span>已完成 {card.completed}</span>
+            <span>未完成 {card.unfinished}</span>
+            {card.waiting > 0 ? <span>等待 {card.waiting}</span> : null}
+            {card.workingSessions > 0 ? (
+              <span className="text-amber-700 dark:text-amber-300">
+                活动会话 {card.workingSessions}
+              </span>
+            ) : null}
+          </div>
+          <div className="mt-1 flex min-w-0 items-start gap-1 pl-3 text-[11px] leading-4">
+            {card.currentTask ? (
+              <>
+                <span className="shrink-0 text-muted-foreground">当前任务</span>
+                <span className="min-w-0 break-words text-foreground" title={taskLabel(card)}>
+                  #{card.currentTask.number} {card.currentTask.title}
+                </span>
+              </>
+            ) : (
+              <span className="text-muted-foreground">{taskLabel(card)}</span>
+            )}
+          </div>
+          <div className="pl-3">
+            <MemberSessionDetails
+              sessionId={sessionId}
+              session={session}
+              offline={card.status === 'offline'}
+            />
+          </div>
+          {card.completedTask ? (
+            <div className="mt-0.5 flex min-w-0 items-start gap-1 pl-3 text-[11px] leading-4 text-muted-foreground">
+              <Check aria-hidden className="mt-0.5 size-3 shrink-0 text-emerald-500" />
+              <span className="shrink-0">最近完成</span>
+              <span
+                className="min-w-0 break-words"
+                title={`最近完成 #${card.completedTask.number}：${card.completedTask.title}`}
+              >
+                #{card.completedTask.number} {card.completedTask.title}
+              </span>
+            </div>
+          ) : null}
+        </>
+      )}
     </li>
   )
 }
@@ -337,17 +445,26 @@ export function BotGroupProgressBoard({
       ),
     [members, reads]
   )
+  const [viewModes, setViewModes] = useState(() => readBotProgressViewModes())
+  const changeViewMode = useCallback((cardKey: string, mode: BotProgressViewMode): void => {
+    setViewModes((current) => {
+      if (progressViewModeFor(current, cardKey) === mode) return current
+      const next = { ...current, [cardKey]: mode }
+      writeBotProgressViewModes(next)
+      return next
+    })
+  }, [])
   if (cards.length === 0) return null
   const totals = botGroupProgressTotals(cards)
   return (
     <section
-      aria-label="Bot 实时进度"
+      aria-label="Agent 协作实时进度"
       data-bot-group-progress-board=""
       className="rounded-lg border border-border/70 bg-muted/30 p-2.5"
     >
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
         <Bot aria-hidden className="size-3.5 text-muted-foreground" />
-        <h3 className="text-xs font-semibold text-foreground">Bot 进度</h3>
+        <h3 className="text-xs font-semibold text-foreground">Agent 协作</h3>
         <span className="text-[11px] text-muted-foreground">
           {totals.working > 0 ? `${totals.working} 个工作中` : '暂无进行中'}
         </span>
@@ -366,7 +483,15 @@ export function BotGroupProgressBoard({
           const sessionId = bot
             ? group.members.find((member) => member.botId === bot.id)?.sessionId
             : undefined
-          return <ProgressCard key={card.key} card={card} sessionId={sessionId} />
+          return (
+            <ProgressCard
+              key={card.key}
+              card={card}
+              sessionId={sessionId}
+              viewMode={progressViewModeFor(viewModes, card.key)}
+              onViewModeChange={(mode) => changeViewMode(card.key, mode)}
+            />
+          )
         })}
       </ul>
     </section>
