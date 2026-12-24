@@ -100,7 +100,54 @@ export type SidebarRowPlanInputs = {
 const EMPTY_LINEAGE_CHILDREN = new Map<string, Worktree[]>()
 
 /** Plans the sidebar's sections once; `render` emits rows for a collapse state. */
-export function planSidebarRows(inputs: SidebarRowPlanInputs) {
+// Fork integration: Orca Agent Collaboration already lists individual Bots, collaboration groups and
+// Home above Projects. Hide upstream's duplicate project groups for those workspaces while keeping every
+// real project, including real projects on virtual/remote hosts. This is presentation-only.
+const FORK_HIDDEN_WORKSPACE_GROUP_NAMES = new Set(['Bots', 'Home'])
+
+function withoutForkHiddenWorkspaceGroups(inputs: SidebarRowPlanInputs): SidebarRowPlanInputs {
+  const hiddenGroupIds = new Set<string>()
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const group of inputs.projectGroups) {
+      if (hiddenGroupIds.has(group.id)) continue
+      const hide =
+        FORK_HIDDEN_WORKSPACE_GROUP_NAMES.has(group.name.trim()) ||
+        (group.parentGroupId != null && hiddenGroupIds.has(group.parentGroupId))
+      if (hide) {
+        hiddenGroupIds.add(group.id)
+        grew = true
+      }
+    }
+  }
+  if (hiddenGroupIds.size === 0) return inputs
+  const isHiddenRepo = (repo: Repo) =>
+    repo.projectGroupId != null && hiddenGroupIds.has(repo.projectGroupId)
+  const hiddenRepoIds = new Set<string>()
+  for (const repo of [...inputs.repos, ...inputs.repoMap.values()]) {
+    if (isHiddenRepo(repo)) hiddenRepoIds.add(repo.id)
+  }
+  return {
+    ...inputs,
+    projectGroups: inputs.projectGroups.filter((group) => !hiddenGroupIds.has(group.id)),
+    repos: inputs.repos.filter((repo) => !isHiddenRepo(repo)),
+    repoMap: new Map([...inputs.repoMap].filter(([, repo]) => !isHiddenRepo(repo))),
+    worktrees: inputs.worktrees.filter((worktree) => {
+      if (hiddenRepoIds.has(worktree.repoId)) return false
+      const virtualGroup = worktree.repoId.startsWith('folder-workspace:')
+        ? worktree.repoId.slice('folder-workspace:'.length)
+        : null
+      return virtualGroup == null || !hiddenGroupIds.has(virtualGroup)
+    }),
+    folderWorkspaces: inputs.folderWorkspaces.filter(
+      (workspace) => !hiddenGroupIds.has(workspace.projectGroupId)
+    )
+  }
+}
+
+export function planSidebarRows(rawInputs: SidebarRowPlanInputs) {
+  const inputs = withoutForkHiddenWorkspaceGroups(rawInputs)
   const {
     groupBy,
     sortBy,
