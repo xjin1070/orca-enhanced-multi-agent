@@ -110,6 +110,12 @@ describe('BotGroupProgressBoard', () => {
     expect(screen.getByText(/DeepSeek V4\.1 Flash/)).toBeTruthy()
     expect(screen.getByText('上下文 15%')).toBeTruthy()
     expect(screen.getByText('18.6k / 128k tokens')).toBeTruthy()
+    expect(
+      container.querySelector('[data-bot-session-context] [data-bot-context-ring="15"]')
+    ).toBeTruthy()
+    expect(
+      container.querySelector('[data-bot-session-context] [data-bot-context-tokens-icon]')
+    ).toBeTruthy()
     expect(screen.getByText('自动压缩阈值 102.4k tokens · 底层上报')).toBeTruthy()
     expect(screen.getByText('上下文已压缩 · 56.8k → 21k tokens')).toBeTruthy()
     expect(screen.getByRole('button', { name: /重置此 Bot 上下文/ })).toBeTruthy()
@@ -163,6 +169,9 @@ describe('BotGroupProgressBoard', () => {
     const compact = card().querySelector('[data-bot-progress-compact]')
     expect(compact?.textContent).toContain('已完成 0')
     expect(compact?.textContent).toContain('上下文约 25%')
+    expect(
+      card().querySelector('[data-bot-progress-compact] [data-bot-context-ring="25"]')
+    ).toBeTruthy()
     expect(compact?.textContent).toContain('已压缩 6 次')
     expect(card().querySelector('[data-bot-session-details]')).toBeNull()
     expect(card().querySelector('[data-bot-session-reset]')).toBeNull()

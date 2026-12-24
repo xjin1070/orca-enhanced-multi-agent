@@ -1,4 +1,13 @@
-import { Bot, Check, ChevronDown, LoaderCircle, RotateCcw, Search, Square } from 'lucide-react'
+import {
+  Bot,
+  Check,
+  ChevronDown,
+  Database,
+  LoaderCircle,
+  RotateCcw,
+  Search,
+  Square
+} from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/class-names'
@@ -84,6 +93,58 @@ function taskLabel(card: BotProgressCard): string {
       : '暂无任务项'
 }
 
+/** Compact context-window gauge matching the native bottom status-line visual language. */
+function ContextRingIcon({
+  percentage,
+  className
+}: {
+  percentage: number
+  className?: string
+}): React.JSX.Element {
+  const size = 15
+  const stroke = 1.8
+  const radius = (size - stroke) / 2
+  const circumference = 2 * Math.PI * radius
+  const filled = Math.min(100, Math.max(0, percentage))
+  const tone =
+    percentage >= 90
+      ? 'text-rose-500'
+      : percentage >= 70
+        ? 'text-amber-500'
+        : 'text-muted-foreground'
+  return (
+    <svg
+      data-bot-context-ring={Math.round(percentage)}
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      aria-hidden
+      className={cn('shrink-0 -rotate-90', tone, className)}
+    >
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={radius}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={stroke}
+        className="opacity-25"
+      />
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={radius}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={stroke}
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={circumference * (1 - filled / 100)}
+      />
+    </svg>
+  )
+}
+
 function MemberSessionDetails({
   sessionId,
   session,
@@ -136,16 +197,30 @@ function MemberSessionDetails({
       {context ? (
         <div
           data-bot-session-context=""
-          className="flex flex-wrap items-baseline gap-x-1.5 text-muted-foreground"
+          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground"
         >
-          <span>
-            上下文{context.estimated ? '约 ' : ' '}
-            {Math.round(context.percentage)}%
+          <span
+            className="inline-flex items-center gap-1"
+            title={context.estimated ? '上下文用量约值，由上次模型响应估算' : '当前上下文窗口占用'}
+          >
+            <ContextRingIcon percentage={context.percentage} />
+            <span>
+              上下文{context.estimated ? '约 ' : ' '}
+              {Math.round(context.percentage)}%
+            </span>
           </span>
           {context.usedTokens !== null && context.windowTokens !== null ? (
-            <span className="tabular-nums">
-              {formatContextTokenCount(context.usedTokens)} /{' '}
-              {formatContextTokenCount(context.windowTokens)} tokens
+            <span className="inline-flex items-center gap-1" title="已用上下文 tokens / 上下文窗口">
+              <Database
+                data-bot-context-tokens-icon=""
+                aria-hidden
+                strokeWidth={1.8}
+                className="size-3 shrink-0 opacity-75"
+              />
+              <span className="tabular-nums">
+                {formatContextTokenCount(context.usedTokens)} /{' '}
+                {formatContextTokenCount(context.windowTokens)} tokens
+              </span>
             </span>
           ) : null}
           {context.estimated ? (
@@ -625,8 +700,10 @@ function CompactProgressSummary({
       <span>· 已完成 {card.completed}</span>
       <span>· 未完成 {card.unfinished}</span>
       {context ? (
-        <span>
-          · 上下文{context.estimated ? '约 ' : ' '}
+        <span className="inline-flex items-center gap-1">
+          · <ContextRingIcon percentage={context.percentage} className="size-3" />
+          上下文
+          {context.estimated ? '约 ' : ' '}
           {Math.round(context.percentage)}%
         </span>
       ) : null}
