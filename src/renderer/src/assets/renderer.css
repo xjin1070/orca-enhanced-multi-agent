@@ -3,3 +3,8 @@
 /* The fixture explorer imports main.css directly to include its own utilities. */
 @source not '../**/*.fixture.{ts,tsx}';
 @source not '../component-fixtures/**';
+
+/* Fork integration: hide upstream duplicate Bots/Home thread sidebar; our Agent Collaboration section above supersedes it. */
+[data-sidebar-threads-split] {
+  display: none !important;
+}
