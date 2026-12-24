@@ -2,7 +2,7 @@ import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import type { BotSidebarSubsection } from './bot-sidebar-sections'
 
-const LABELS: Record<BotSidebarSubsection, string> = { bots: '单个 Bot', groups: '群聊' }
+const LABELS: Record<BotSidebarSubsection, string> = { bots: '单个 Bot', groups: 'Agent 协作' }
 
 /** Clickable heading that separates and folds individual Bots from Bot group chats. */
 export function BotSidebarSubsectionLabel({

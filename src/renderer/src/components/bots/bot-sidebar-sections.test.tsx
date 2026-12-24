@@ -60,10 +60,10 @@ describe('BotSidebarSubsectionLabel', () => {
     rerender(
       <BotSidebarSubsectionLabel kind="groups" count={2} collapsed={true} onToggle={onToggle} />
     )
-    const groups = screen.getByRole('button', { name: /群聊（2），已折叠/ })
+    const groups = screen.getByRole('button', { name: /Agent 协作（2），已折叠/ })
     expect(groups.getAttribute('aria-expanded')).toBe('false')
     expect(groups.getAttribute('data-collapsed')).toBe('')
-    expect(screen.getByText('群聊')).toBeTruthy()
+    expect(screen.getByText('Agent 协作')).toBeTruthy()
     expect(screen.getByText('2')).toBeTruthy()
     fireEvent.click(groups)
     expect(onToggle).toHaveBeenCalledTimes(2)
