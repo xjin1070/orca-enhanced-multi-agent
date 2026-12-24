@@ -290,7 +290,7 @@ export function BotGroupChat({
             ))
           : null}
         <BotGroupOnboardingTour enabled={Boolean(group && roomName && !surface.find.isOpen)} />
-        {group && roomName && !surface.find.isOpen && (messages.length > 0 || pendingRow) ? (
+        {group && roomName && !surface.find.isOpen ? (
           <BotGroupChatHeader
             group={group}
             title={roomName}
