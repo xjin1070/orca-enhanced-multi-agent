@@ -241,9 +241,9 @@ export const BotGroupSessionReader = memo(function BotGroupSessionReader({
     return () => registerBotGroupMemberSessionAction(turn.sessionId, null)
   }, [turn.sessionId, controller.runConversationCommand])
   useEffect(() => {
-    registerBotGroupMemberModelAction(turn.sessionId, async (model) => {
+    registerBotGroupMemberModelAction(turn.sessionId, async (optionId, value) => {
       try {
-        await controller.setStructuredOption('model', model)
+        await controller.setStructuredOption(optionId, value)
         return { accepted: true, error: null }
       } catch (error) {
         return { accepted: false, error: error instanceof Error ? error.message : '切换模型失败。' }

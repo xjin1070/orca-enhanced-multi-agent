@@ -8,6 +8,7 @@ import {
   registerBotGroupMemberModelAction,
   registerBotGroupMemberStopAction,
   registerBotGroupMemberSessionAction,
+  setBotGroupMemberEffort,
   setBotGroupMemberModel,
   stopBotGroupMemberSession,
   reportedMemberModel,
@@ -209,6 +210,38 @@ describe('explicit per-member model selection', () => {
       busy: true
     })
     expect(busySnapshot.canSetModel).toBe(true)
+    const withEffort = [
+      ...options,
+      {
+        id: 'effort',
+        settable: true,
+        transport: 'agent-session',
+        valueSource: 'reported',
+        kind: {
+          type: 'select',
+          currentValue: 'high',
+          choices: [
+            { value: 'low', label: '低' },
+            { value: 'high', label: '高' }
+          ]
+        }
+      }
+    ] as unknown as SessionOptionDescriptor[]
+    const effortSnapshot = buildBotGroupMemberSessionSnapshot({
+      sessionId: 'session-model',
+      agent: 'dsh',
+      status: 'ready',
+      isWorking: false,
+      optionSnapshot: withEffort,
+      contextUsage: null,
+      messages: [],
+      busy: false
+    })
+    expect(effortSnapshot.effortChoices).toEqual([
+      { value: 'low', label: '低' },
+      { value: 'high', label: '高' }
+    ])
+    expect(effortSnapshot.selectedEffort).toBe('high')
     expect(snapshot).toMatchObject({
       modelChoices: [{ value: 'deepseek-v4', label: 'DeepSeek V4.1 Flash' }],
       selectedModel: 'deepseek-v4',
@@ -220,7 +253,12 @@ describe('explicit per-member model selection', () => {
       accepted: true,
       error: null
     })
-    expect(setter).toHaveBeenCalledWith('deepseek-v4')
+    expect(setter).toHaveBeenCalledWith('model', 'deepseek-v4')
+    await expect(setBotGroupMemberEffort('session-model', 'low')).resolves.toEqual({
+      accepted: true,
+      error: null
+    })
+    expect(setter).toHaveBeenLastCalledWith('effort', 'low')
     registerBotGroupMemberModelAction('session-model', null)
     await expect(setBotGroupMemberModel('session-model', 'deepseek-v4')).resolves.toMatchObject({
       accepted: false

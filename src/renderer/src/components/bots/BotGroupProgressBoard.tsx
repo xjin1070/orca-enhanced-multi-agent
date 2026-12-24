@@ -1,6 +1,7 @@
-import { Bot, Check, LoaderCircle, RotateCcw, Square } from 'lucide-react'
+import { Bot, Check, ChevronDown, LoaderCircle, RotateCcw, Search, Square } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { cn } from '@/lib/class-names'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { botRefKey } from '@/lib/bot-hosts'
 import type { Bot as BotRecord } from '../../../../shared/bot-types'
 import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-group'
@@ -27,6 +28,7 @@ import {
 } from './bot-group-progress-view'
 import {
   resetBotGroupMemberContext,
+  setBotGroupMemberEffort,
   setBotGroupMemberModel,
   stopBotGroupMemberSession,
   useBotGroupMemberSession,
@@ -222,18 +224,38 @@ function MemberModelPicker({
 }: {
   session: BotGroupMemberSessionSnapshot
 }): React.JSX.Element {
-  const [pending, setPending] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [pendingModel, setPendingModel] = useState<string | null>(null)
+  const [pendingEffort, setPendingEffort] = useState<string | null>(null)
   const [result, setResult] = useState<string | null>(null)
   const choices = session.modelChoices ?? []
-  // Use the provider-backed eligibility from the snapshot. session.busy also covers pending prompts and
-  // queued messages used to safeguard context reset; those do not make the model selector busy.
+  const efforts = session.effortChoices ?? []
   const locked = session.canSetModel === false
-  const selected = pending ?? session.selectedModel ?? ''
-  const lockReason = session.busy
-    ? '当前正在工作，结束后可切换模型'
-    : session.canSetModel === false
-      ? (session.modelDisabledReason ?? '当前 Agent 不支持在这里切换模型')
-      : undefined
+  const currentModel = pendingModel ?? session.selectedModel ?? ''
+  const currentLabel =
+    choices.find((choice) => choice.value === currentModel)?.label ??
+    session.modelLabel ??
+    currentModel ??
+    '选择模型'
+  const lockReason = locked
+    ? (session.modelDisabledReason ?? '当前 Agent 不支持在这里切换模型')
+    : undefined
+  const normalizedQuery = query.trim().toLowerCase()
+  const filtered =
+    normalizedQuery === ''
+      ? choices
+      : choices.filter((choice) =>
+          `${choice.label} ${choice.value}`.toLowerCase().includes(normalizedQuery)
+        )
+  const currentEffort = pendingEffort ?? session.selectedEffort ?? efforts[0]?.value ?? ''
+  const effortIndex = Math.max(
+    0,
+    efforts.findIndex((choice) => choice.value === currentEffort)
+  )
+  const effortLabel =
+    efforts.find((choice) => choice.value === currentEffort)?.label ?? currentEffort
+  const busy = pendingModel !== null || pendingEffort !== null
   return (
     <div
       className="flex min-w-0 flex-wrap items-center gap-1 text-[10px] text-muted-foreground"
@@ -241,45 +263,126 @@ function MemberModelPicker({
       data-bot-progress-interactive=""
     >
       <span>模型</span>
-      <select
-        aria-label={`切换 ${session.agent} 模型`}
-        data-bot-model-select=""
-        value={selected}
-        disabled={locked || pending !== null}
-        title={lockReason ?? '通过该 Agent 的原生会话选项切换模型'}
-        onChange={(event) => {
-          const model = event.target.value
-          setPending(model)
-          setResult(null)
-          void setBotGroupMemberModel(session.sessionId, model).then((outcome) => {
-            setPending(null)
-            setResult(outcome.accepted ? null : (outcome.error ?? '切换模型失败'))
-          })
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next)
+          if (!next) setQuery('')
         }}
-        className="min-w-0 max-w-40 rounded border border-border/80 bg-background/80 px-1 py-0.5 text-[10px] text-foreground outline-none [color-scheme:dark] disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {selected === '' ? (
-          <option value="" disabled style={{ backgroundColor: '#18181b', color: '#a1a1aa' }}>
-            选择模型…
-          </option>
-        ) : null}
-        {choices.map((choice) => (
-          <option
-            key={choice.value}
-            value={choice.value}
-            style={{ backgroundColor: '#18181b', color: '#f4f4f5' }}
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={`切换 ${session.agent} 模型${efforts.length ? '与思考强度' : ''}`}
+            data-bot-model-select=""
+            disabled={locked}
+            title={lockReason ?? '搜索并选择模型，可同时调整思考强度'}
+            className="inline-flex max-w-52 items-center gap-1 rounded border border-border/80 bg-background/80 px-1.5 py-0.5 text-[10px] text-foreground outline-none transition-colors hover:bg-background disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {choice.label}
-          </option>
-        ))}
-      </select>
-      {pending !== null ? <span role="status">正在切换…</span> : null}
-      {result ? (
-        <span role="status" className="text-rose-600 dark:text-rose-300">
-          {result}
-        </span>
-      ) : null}
-      {locked && pending === null ? <span>{lockReason}</span> : null}
+            <span className="min-w-0 truncate">{currentLabel}</span>
+            {busy ? (
+              <LoaderCircle aria-hidden className="size-2.5 shrink-0 animate-spin" />
+            ) : (
+              <ChevronDown aria-hidden className="size-2.5 shrink-0 text-muted-foreground" />
+            )}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          side="bottom"
+          sideOffset={4}
+          className="w-72 max-w-[calc(100vw-1rem)] p-0"
+          data-bot-model-menu=""
+        >
+          <div className="flex items-center gap-1.5 border-b border-border/70 px-2.5 py-2">
+            <Search aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            <input
+              autoFocus
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索模型…"
+              aria-label="搜索模型"
+              className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
+            />
+          </div>
+          <div role="listbox" aria-label="可用模型" className="max-h-64 overflow-y-auto py-1">
+            {filtered.length === 0 ? (
+              <div className="px-3 py-3 text-xs text-muted-foreground">没有匹配的模型</div>
+            ) : null}
+            {filtered.map((choice) => {
+              const selected = choice.value === currentModel
+              return (
+                <button
+                  key={choice.value}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  data-bot-model-option={choice.value}
+                  disabled={pendingModel !== null}
+                  onClick={() => {
+                    if (selected || pendingModel !== null) return
+                    setResult(null)
+                    setPendingModel(choice.value)
+                    void setBotGroupMemberModel(session.sessionId, choice.value).then((outcome) => {
+                      setPendingModel(null)
+                      if (!outcome.accepted) setResult(outcome.error ?? '切换模型失败')
+                    })
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-popover-foreground transition-colors hover:bg-foreground/10 disabled:opacity-60"
+                >
+                  <span className="min-w-0 flex-1 truncate" title={choice.value}>
+                    {choice.label}
+                  </span>
+                  {selected ? (
+                    <Check aria-hidden className="size-3.5 shrink-0 text-sky-400" />
+                  ) : null}
+                </button>
+              )
+            })}
+          </div>
+          {efforts.length > 0 ? (
+            <div className="border-t border-border/70 px-3 py-2" data-bot-effort-picker="">
+              <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                <span className="text-muted-foreground">思考强度</span>
+                <span className="font-medium text-foreground">{effortLabel}</span>
+              </div>
+              <input
+                type="range"
+                aria-label="思考强度"
+                min={0}
+                max={Math.max(0, efforts.length - 1)}
+                step={1}
+                value={effortIndex}
+                disabled={session.canSetEffort === false || pendingEffort !== null}
+                onChange={(event) => {
+                  const next = efforts[Number(event.target.value)]
+                  if (!next || next.value === currentEffort || pendingEffort !== null) return
+                  setResult(null)
+                  setPendingEffort(next.value)
+                  void setBotGroupMemberEffort(session.sessionId, next.value).then((outcome) => {
+                    setPendingEffort(null)
+                    if (!outcome.accepted) setResult(outcome.error ?? '调整思考强度失败')
+                  })
+                }}
+                className="h-1.5 w-full cursor-pointer accent-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              <div className="mt-1 flex justify-between text-[9px] text-muted-foreground">
+                <span>{efforts[0]?.label}</span>
+                <span>{efforts.at(-1)?.label}</span>
+              </div>
+            </div>
+          ) : null}
+          {result ? (
+            <div
+              role="alert"
+              className="border-t border-border/70 px-3 py-1.5 text-[10px] text-rose-500"
+            >
+              {result}
+            </div>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+      {locked ? <span>{lockReason}</span> : null}
     </div>
   )
 }

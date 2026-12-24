@@ -19,6 +19,10 @@ export type BotGroupMemberSessionSnapshot = {
   canStop: boolean
   /** A stop request is already in flight. */
   stopPressed: boolean
+  /** Thinking-level choices exposed by the provider for the selected model. */
+  effortChoices?: readonly { value: string; label: string }[]
+  selectedEffort?: string
+  canSetEffort?: boolean
   /** Whether the provider accepts changing the model on this live session. */
   canSetModel?: boolean
   modelDisabledReason?: string
@@ -85,6 +89,13 @@ export function buildBotGroupMemberSessionSnapshot(input: {
   const modelChoices = modelSelect?.choices
     .filter((choice) => choice.value !== '' && choice.value.toLowerCase() !== 'unknown')
     .map((choice) => ({ value: choice.value, label: choice.label }))
+  const effortOption = input.optionSnapshot.find((option) => option.id === 'effort')
+  const effortSelect = effortOption?.kind.type === 'select' ? effortOption.kind : undefined
+  const effortChoices = effortSelect?.choices
+    .filter((choice) => choice.value !== '' && choice.value.toLowerCase() !== 'unknown')
+    .map((choice) => ({ value: choice.value, label: choice.label }))
+  const selectedEffort =
+    effortSelect?.currentValue ?? effortSelect?.reportedValue ?? effortOption?.fallbackModel
   const selectedModel =
     modelSelect?.currentValue ??
     modelSelect?.reportedValue ??
@@ -100,18 +111,21 @@ export function buildBotGroupMemberSessionSnapshot(input: {
       ? {
           modelChoices,
           ...(selectedModel ? { selectedModel } : {}),
-          // Match the native picker: agent-session transports may accept a model switch during a turn.
-          // session.busy also includes prompts/queues that only safeguard reset, not model changes.
           canSetModel:
             modelOption?.settable === true &&
             (!input.isWorking || modelOption.transport === 'agent-session'),
           ...(modelOption?.disabledReason
             ? { modelDisabledReason: modelOption.disabledReason }
-            : input.isWorking &&
-                modelOption?.settable === true &&
-                modelOption.transport !== 'agent-session'
-              ? { modelDisabledReason: '当前正在工作，结束后可切换模型' }
-              : {})
+            : {}),
+          ...(effortChoices && effortChoices.length > 0
+            ? {
+                effortChoices,
+                ...(selectedEffort ? { selectedEffort } : {}),
+                canSetEffort:
+                  effortOption?.settable === true &&
+                  (!input.isWorking || effortOption.transport === 'agent-session')
+              }
+            : {})
         }
       : {}),
     context: usage
@@ -146,7 +160,7 @@ const listeners = new Set<() => void>()
 const actions = new Map<string, () => Promise<{ accepted: boolean; error: string | null }>>()
 const modelActions = new Map<
   string,
-  (model: string) => Promise<{ accepted: boolean; error: string | null }>
+  (optionId: string, value: string) => Promise<{ accepted: boolean; error: string | null }>
 >()
 const stopActions = new Map<string, () => Promise<{ accepted: boolean; error: string | null }>>()
 
@@ -218,7 +232,9 @@ export async function resetBotGroupMemberContext(
 
 export function registerBotGroupMemberModelAction(
   sessionId: string,
-  action: ((model: string) => Promise<{ accepted: boolean; error: string | null }>) | null
+  action:
+    | ((optionId: string, value: string) => Promise<{ accepted: boolean; error: string | null }>)
+    | null
 ): void {
   if (action) modelActions.set(sessionId, action)
   else modelActions.delete(sessionId)
@@ -232,9 +248,23 @@ export async function setBotGroupMemberModel(
   const action = modelActions.get(sessionId)
   if (!action) return { accepted: false, error: '专属会话尚未连接，无法切换模型。' }
   try {
-    return await action(model)
+    return await action('model', model)
   } catch (error) {
     return { accepted: false, error: error instanceof Error ? error.message : '切换模型失败。' }
+  }
+}
+
+/** Explicit user pick of a thinking-level option; provider reports determine whether it applies. */
+export async function setBotGroupMemberEffort(
+  sessionId: string,
+  effort: string
+): Promise<{ accepted: boolean; error: string | null }> {
+  const action = modelActions.get(sessionId)
+  if (!action) return { accepted: false, error: '专属会话尚未连接，无法调整思考强度。' }
+  try {
+    return await action('effort', effort)
+  } catch (error) {
+    return { accepted: false, error: error instanceof Error ? error.message : '调整思考强度失败。' }
   }
 }
 
