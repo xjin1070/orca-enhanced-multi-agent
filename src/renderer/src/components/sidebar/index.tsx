@@ -156,8 +156,10 @@ function Sidebar({
   const sectionsVisible = sidebarSectionVisibility(settings, botsEnabled)
   const mainList = !setScoped && sidebarBody !== 'agents'
   const botsShown = mainList && sectionsVisible.bots
-  const threadsEnabled = !setScoped && sectionsVisible.threads
-  const threadsShown = mainList && sectionsVisible.threads
+  // Fork integration: hide upstream's second chat-bot thread tree (lower Bots/Home groups) because our
+  // Agent Collaboration sidebar above already lists every Bot, group and project. Projects remain visible.
+  const threadsEnabled = false
+  const threadsShown = false
   const projectsHidden = mainList && !sectionsVisible.projects
   const projectsCollapsed = useAppStoreKey(
     'collapsedGroups',
