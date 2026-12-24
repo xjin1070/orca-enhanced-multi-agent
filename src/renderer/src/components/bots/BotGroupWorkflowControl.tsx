@@ -34,7 +34,7 @@ export function BotGroupWorkflowControl({
     setBotGroupWorkflowMode(
       group.id,
       next,
-      next === 'lead' ? (lead ?? localMembers[0]?.id ?? null) : null
+      next === 'lead' || next === 'strict' ? (lead ?? localMembers[0]?.id ?? null) : null
     )
   }
   return (
@@ -79,14 +79,16 @@ export function BotGroupWorkflowControl({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      {mode === 'lead' ? (
+      {mode === 'lead' || mode === 'strict' ? (
         <label
           className="flex shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[11px] leading-4 text-amber-700 dark:text-amber-300"
           data-bot-workflow-lead={leadId ?? ''}
         >
-          <span className="text-[10px] font-medium">主 Agent</span>
+          <span className="text-[10px] font-medium">
+            {mode === 'lead' ? '主 Agent' : '执行 Agent'}
+          </span>
           <select
-            aria-label="选择主 Agent"
+            aria-label={mode === 'lead' ? '选择主 Agent' : '选择严格省流执行 Agent'}
             value={leadId ?? ''}
             onChange={(event) => setBotGroupLeadAgent(group.id, event.target.value || null)}
             className="max-w-28 bg-transparent text-[11px] font-semibold outline-none"
@@ -108,5 +110,6 @@ const WORKFLOW_DESCRIPTIONS: Record<BotGroupWorkflowMode, string> = {
   discuss: '保持现有群聊回复方式',
   lead: '由选定的主 Agent 拆解、分配并汇总',
   claim: '成员先声明并认领任务，再分工执行',
-  arena: '所有成员独立完成同一任务供比较'
+  arena: '所有成员独立完成同一任务供比较',
+  strict: '仅一名执行 Agent 直接回答，减少转交与巡检'
 }

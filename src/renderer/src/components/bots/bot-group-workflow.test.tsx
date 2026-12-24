@@ -79,6 +79,22 @@ describe('prototype Agent Collaboration workflow modes', () => {
     ).toBe('/compact')
   })
 
+  it('strict token-saving mode targets one executor, forbids handoff/exploration and seeds only that Agent', () => {
+    setBotGroupWorkflowMode('strict-room', 'strict', 'ds')
+    const config = botGroupWorkflowState('strict-room').config
+    expect(config).toEqual({ mode: 'strict', leadBotId: 'ds' })
+    const outgoing = workflowOutgoingText(config, names, '总结这个函数')
+    expect(outgoing).toContain('@DS〔严格省流〕')
+    expect(outgoing).toContain('不转交、不@其他成员')
+    expect(outgoing).toContain('不要探索性读取、重复验证或过程汇报')
+    expect(outgoing).not.toContain('@everyone')
+    recordBotGroupWorkflowDispatch('strict-room', config, ['ds', 'codex', 'claude'], '总结这个函数')
+    expect(Object.keys(botGroupWorkflowState('strict-room').assignments)).toEqual(['ds'])
+    expect(botGroupWorkflowState('strict-room').assignments.ds?.title).toBe(
+      '省流执行：总结这个函数'
+    )
+  })
+
   it('changes the bottom action label per mode and submits through the native composer path', () => {
     const group = {
       id: 'g',
@@ -110,5 +126,14 @@ describe('prototype Agent Collaboration workflow modes', () => {
     setBotGroupWorkflowMode('g', 'arena')
     view.rerender(<BotGroupWorkflowActionBar group={group} members={members} onSubmit={onSubmit} />)
     expect(screen.getByRole('button', { name: '发起并行评比' })).toBeTruthy()
+    setBotGroupWorkflowMode('g', 'strict', null)
+    view.rerender(<BotGroupWorkflowActionBar group={group} members={members} onSubmit={onSubmit} />)
+    expect(screen.getByRole('button', { name: '先选择执行 Agent' }).hasAttribute('disabled')).toBe(
+      true
+    )
+    setBotGroupLeadAgent('g', 'ds')
+    view.rerender(<BotGroupWorkflowActionBar group={group} members={members} onSubmit={onSubmit} />)
+    expect(screen.getByRole('button', { name: '严格省流发送' })).toBeTruthy()
+    expect(screen.getByText(/严格省流：仅 DS 回答/)).toBeTruthy()
   })
 })

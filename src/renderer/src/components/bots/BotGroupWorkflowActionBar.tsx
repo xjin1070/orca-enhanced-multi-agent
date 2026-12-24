@@ -1,4 +1,4 @@
-import { ArrowUp, Crown, ListTodo, Trophy, Users } from 'lucide-react'
+import { ArrowUp, Crown, ListTodo, ShieldCheck, Trophy, Users } from 'lucide-react'
 import type { Bot as BotRecord } from '../../../../shared/bot-types'
 import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-group'
 import { BOT_GROUP_ACTION_LABELS, useBotGroupWorkflow } from './bot-group-workflow'
@@ -16,10 +16,22 @@ export function BotGroupWorkflowActionBar({
   const workflow = useBotGroupWorkflow(group.id)
   const mode = workflow?.config.mode ?? 'discuss'
   const lead = members.find((member) => member.id === workflow?.config.leadBotId)
-  const needsLead = mode === 'lead' && !lead
-  const label = needsLead ? '先选择主 Agent' : BOT_GROUP_ACTION_LABELS[mode]
+  const needsLead = (mode === 'lead' || mode === 'strict') && !lead
+  const label = needsLead
+    ? mode === 'strict'
+      ? '先选择执行 Agent'
+      : '先选择主 Agent'
+    : BOT_GROUP_ACTION_LABELS[mode]
   const Icon =
-    mode === 'lead' ? Crown : mode === 'claim' ? ListTodo : mode === 'arena' ? Trophy : Users
+    mode === 'lead'
+      ? Crown
+      : mode === 'strict'
+        ? ShieldCheck
+        : mode === 'claim'
+          ? ListTodo
+          : mode === 'arena'
+            ? Trophy
+            : Users
   return (
     <div
       className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 px-3 pb-1"
@@ -31,11 +43,13 @@ export function BotGroupWorkflowActionBar({
           ? '当前为自由讨论，沿用群聊回复设置'
           : mode === 'lead' && lead
             ? `主 Agent：${lead.name} · 成员等待统筹分配`
-            : mode === 'claim'
-              ? '发出后成员将在群里声明认领（实验性引导）'
-              : mode === 'arena'
-                ? '发出后所有成员独立作答（请使用独立交付目录）'
-                : '请选择一位成员作为主 Agent'}
+            : mode === 'strict' && lead
+              ? `严格省流：仅 ${lead.name} 回答 · 禁止主动转交与多余巡检`
+              : mode === 'claim'
+                ? '发出后成员将在群里声明认领（实验性引导）'
+                : mode === 'arena'
+                  ? '发出后所有成员独立作答（请使用独立交付目录）'
+                  : '请选择一位成员作为主 Agent'}
       </span>
       <button
         type="button"

@@ -327,7 +327,7 @@ function MemberAssignmentLine({
         data-bot-assignment="waiting"
         className="mt-1 pl-3 text-[11px] leading-4 text-muted-foreground"
       >
-        分配任务：等待主 Agent 分配
+        {waitingForLead ? '分配任务：等待主 Agent 分配' : null}
       </div>
     ) : null
   }
@@ -398,7 +398,7 @@ function ProgressCard({
   viewMode,
   onViewModeChange,
   onAdaptiveToggle,
-  isLead,
+  badge,
   assignment,
   waitingForLead
 }: {
@@ -407,7 +407,7 @@ function ProgressCard({
   viewMode: BotProgressViewMode
   onViewModeChange: (mode: BotProgressViewMode) => void
   onAdaptiveToggle: () => void
-  isLead: boolean
+  badge: string | null
   assignment: BotGroupWorkflowAssignment | undefined
   waitingForLead: boolean
 }): React.JSX.Element {
@@ -450,12 +450,12 @@ function ProgressCard({
         >
           {card.name}
         </span>
-        {isLead ? (
+        {badge ? (
           <span
             data-bot-lead-badge=""
             className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold leading-3 text-amber-700 dark:text-amber-300"
           >
-            主 Agent
+            {badge}
           </span>
         ) : null}
         <ProgressViewModeControl name={card.name} mode={viewMode} onChange={onViewModeChange} />
@@ -660,7 +660,7 @@ export function BotGroupProgressBoard({
           >
             · {BOT_GROUP_WORKFLOW_LABELS[workflow.config.mode]}
             {workflow.config.mode === 'lead' && workflow.config.leadBotId
-              ? `（主 Agent：${members.find((member) => member.id === workflow.config.leadBotId)?.name ?? '未选择'}）`
+              ? `（${workflow.config.mode === 'strict' ? '执行 Agent' : '主 Agent'}：${members.find((member) => member.id === workflow.config.leadBotId)?.name ?? '未选择'}）`
               : ''}
           </span>
         ) : null}
@@ -682,7 +682,15 @@ export function BotGroupProgressBoard({
               )}
               onViewModeChange={(mode) => changeViewMode(card.key, mode)}
               onAdaptiveToggle={() => toggleAdaptive(card.key)}
-              isLead={workflow?.config.mode === 'lead' && workflow.config.leadBotId === bot?.id}
+              badge={
+                workflow && workflow.config.leadBotId === bot?.id
+                  ? workflow.config.mode === 'lead'
+                    ? '主 Agent'
+                    : workflow.config.mode === 'strict'
+                      ? '执行 Agent'
+                      : null
+                  : null
+              }
               assignment={bot ? workflow?.assignments[bot.id] : undefined}
               waitingForLead={
                 workflow?.config.mode === 'lead' && workflow.config.leadBotId !== bot?.id

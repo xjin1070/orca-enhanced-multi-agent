@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-export const BOT_GROUP_WORKFLOW_MODES = ['discuss', 'lead', 'claim', 'arena'] as const
+export const BOT_GROUP_WORKFLOW_MODES = ['discuss', 'lead', 'claim', 'arena', 'strict'] as const
 export type BotGroupWorkflowMode = (typeof BOT_GROUP_WORKFLOW_MODES)[number]
 export type BotGroupAssignmentStatus = 'pending' | 'running' | 'finished'
 export type BotGroupWorkflowAssignment = {
@@ -19,13 +19,15 @@ export const BOT_GROUP_WORKFLOW_LABELS: Record<BotGroupWorkflowMode, string> = {
   discuss: '自由讨论',
   lead: '主 Agent 统筹',
   claim: '成员自主认领',
-  arena: '并行评比'
+  arena: '并行评比',
+  strict: '严格省流'
 }
 export const BOT_GROUP_ACTION_LABELS: Record<BotGroupWorkflowMode, string> = {
   discuss: '发送到群聊',
   lead: '发送给主 Agent',
   claim: '发布到任务池',
-  arena: '发起并行评比'
+  arena: '发起并行评比',
+  strict: '严格省流发送'
 }
 export const BOT_GROUP_ASSIGNMENT_STATUS_LABELS: Record<BotGroupAssignmentStatus, string> = {
   pending: '待开始',
@@ -113,7 +115,7 @@ export function setBotGroupWorkflowMode(
   const nextLead = leadBotId ?? current.config.leadBotId
   states.set(groupId, {
     groupId,
-    config: { mode, leadBotId: mode === 'lead' ? nextLead : null },
+    config: { mode, leadBotId: mode === 'lead' || mode === 'strict' ? nextLead : null },
     assignments: {}
   })
   persist()
@@ -156,6 +158,11 @@ export function workflowOutgoingText(
     return `@everyone〔成员自主认领〕请先说明你准备认领的部分并避免重复工作，完成后汇报交付物和状态：\n${text}`
   if (config.mode === 'arena')
     return `@everyone〔并行评比〕请各自独立完成同一任务，提交方案、成品文件和验证结果，供主人比较后选择：\n${text}`
+  if (config.mode === 'strict' && config.leadBotId) {
+    const target = botNames[config.leadBotId]
+    if (target)
+      return `@${target}〔严格省流〕只由你直接回答，不转交、不@其他成员。不要探索性读取、重复验证或过程汇报；仅执行必要的最少工具调用，用最短的准确答案回复：\n${text}`
+  }
   return text
 }
 
@@ -170,11 +177,11 @@ export function recordBotGroupWorkflowDispatch(
   if (!title) return
   const assignedAt = Date.now()
   const assignments: Record<string, BotGroupWorkflowAssignment> = {}
-  if (config.mode === 'lead') {
+  if (config.mode === 'lead' || config.mode === 'strict') {
     if (!config.leadBotId || !memberIds.includes(config.leadBotId)) return
     assignments[config.leadBotId] = {
       taskId: `run-${assignedAt}`,
-      title: `统筹：${title}`,
+      title: `${config.mode === 'strict' ? '省流执行' : '统筹'}：${title}`,
       status: 'pending',
       assignedAt
     }
