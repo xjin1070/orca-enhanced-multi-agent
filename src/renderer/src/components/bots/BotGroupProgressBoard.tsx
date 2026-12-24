@@ -676,7 +676,7 @@ function ProgressCard({
         if (Date.now() - lastModelPickerDismissedAt < 300) return
         if (
           (event.target as Element).closest(
-            'button,a,input,select,textarea,label,[data-bot-progress-interactive]'
+            'button,a,input,select,textarea,label,[role="slider"],[data-bot-model-menu],[data-bot-progress-interactive]'
           )
         )
           return
