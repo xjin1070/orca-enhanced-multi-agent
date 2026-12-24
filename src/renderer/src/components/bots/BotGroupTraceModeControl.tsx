@@ -20,6 +20,7 @@ export function BotGroupTraceModeControl(): React.JSX.Element {
   return (
     <div
       role="group"
+      data-bot-tour="trace-mode"
       aria-label="执行过程显示"
       title="显示执行过程（PoC）"
       className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center rounded-md border border-border/70 bg-background/80 p-0.5 text-[10px] shadow-sm backdrop-blur-sm"
