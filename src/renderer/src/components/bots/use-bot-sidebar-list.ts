@@ -20,6 +20,7 @@ import {
 } from './use-bot-sidebar-arrangement'
 import { useBotPreviewFacts } from './BotCollapsedPreview'
 import { folderWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
+import { separateBotSidebarSections } from './bot-sidebar-sections'
 
 const emptyIds: ReadonlySet<string> = new Set()
 export function useBotSidebarList(
@@ -98,13 +99,15 @@ export function useBotSidebarList(
     (ids: readonly string[]) => setPreview({ ids, sortBy }),
     [setPreview, sortBy]
   )
-  const arranged = useMemo(() => {
+  const ordered = useMemo(() => {
     if (!preview || preview.sortBy !== sortBy) {
       return sorted
     }
     const rank = new Map(preview.ids.map((id, index) => [id, index]))
     return sorted.toSorted((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity))
   }, [preview, sorted, sortBy])
+  // PoC: keep the one saved order but draw individual Bots first and group chats below them.
+  const arranged = useMemo(() => separateBotSidebarSections(ordered), [ordered])
   const grouped = useMemo(
     () =>
       layout.folders.length || layout.loose.length
