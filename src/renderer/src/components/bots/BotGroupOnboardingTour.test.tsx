@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   BOT_GROUP_ONBOARDING_STEPS,
   BotGroupOnboardingTour,
+  isTourTargetRectVisible,
   onboardingCardStyle
 } from './BotGroupOnboardingTour'
 import {

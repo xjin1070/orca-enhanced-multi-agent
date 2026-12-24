@@ -135,6 +135,39 @@ export function onboardingCardStyle(
 }
 
 /** First-open guided tour for the Agent Collaboration features; reopenable from the help button. */
+/** A target must be fully inside the viewport; the first DOM match may belong to an older off-screen turn. */
+export function isTourTargetRectVisible(
+  rect: Pick<TourRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>
+): boolean {
+  return (
+    rect.width >= 4 &&
+    rect.height >= 4 &&
+    rect.left >= 0 &&
+    rect.top >= 4 &&
+    rect.right <= window.innerWidth &&
+    rect.bottom <= window.innerHeight - 4
+  )
+}
+
+function visibleTourTarget(anchor: string): Element | null {
+  const candidates = Array.from(document.querySelectorAll(`[data-bot-tour="${anchor}"]`))
+  return (
+    candidates.find((candidate) => {
+      const style = window.getComputedStyle(candidate)
+      if (style.display === 'none' || style.visibility === 'hidden') return false
+      const box = candidate.getBoundingClientRect()
+      return isTourTargetRectVisible({
+        left: box.left,
+        top: box.top,
+        right: box.right,
+        bottom: box.bottom,
+        width: box.width,
+        height: box.height
+      })
+    }) ?? null
+  )
+}
+
 export function BotGroupOnboardingTour({
   enabled
 }: {
@@ -173,9 +206,7 @@ export function BotGroupOnboardingTour({
     if (!open) return
     const update = (): void => {
       setViewport({ width: window.innerWidth, height: window.innerHeight })
-      const element = step.target
-        ? document.querySelector(`[data-bot-tour="${step.target}"]`)
-        : null
+      const element = step.target ? visibleTourTarget(step.target) : null
       if (!element) {
         setRect(null)
         return
