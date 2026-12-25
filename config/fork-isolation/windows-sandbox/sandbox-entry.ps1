@@ -52,7 +52,10 @@ try {
     New-Item -ItemType Directory -Force -Path $repo | Out-Null
     Expand-Archive -LiteralPath $sourceZip -DestinationPath $repo -Force
     $package = Get-Content -Raw (Join-Path $repo "package.json") | ConvertFrom-Json
-    Step "pnpm install --frozen-lockfile" { pnpm --dir $repo install --frozen-lockfile }
+    # Disposable sandbox has no Visual Studio C++ build tools; skip native postinstall and run the JS-only build prerequisites explicitly.
+    Step "pnpm install --frozen-lockfile --ignore-scripts" { pnpm --dir $repo install --frozen-lockfile --ignore-scripts }
+    Step "build workspace packages" { node (Join-Path $repo "config\scripts\workspace-package-build\build-workspace-packages.mjs") }
+    Step "install Electron binary" { node (Join-Path $repo "node_modules\electron\install.js") }
     Step "build:cli" { pnpm --dir $repo run build:cli }
     Step "desktop build" { node (Join-Path $repo "config\scripts\desktop-build\execution\run-electron-vite-build.mjs") }
     Step "collaboration tests" { pnpm --dir $repo exec vitest run --config config/vitest.config.ts src/main/runtime/rpc/methods/bot-group-collaboration.test.ts src/renderer/src/components/bots/BotGroupTaskPool.test.tsx src/renderer/src/components/bots/bot-output-files.test.ts src/renderer/src/components/bots/BotGroupProgressBoard.test.tsx src/renderer/src/components/bots/bot-group-workflow.test.tsx }
