@@ -12,7 +12,11 @@ $transcript = Join-Path $out ("sandbox-" + $UpstreamTag + "-" + (Get-Date -Forma
 Start-Transcript -Path $transcript -Force | Out-Null
 try {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-  function Download([string]$Url,[string]$Dest) { Write-Host "Download $Url"; Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Dest -TimeoutSec 900 }
+  function Download([string]$Url,[string]$Dest) {
+    Write-Host "Download $Url"
+    & curl.exe --ssl-no-revoke --location --silent --show-error --fail --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 30 --speed-limit 2048 --speed-time 30 --max-time 900 --output $Dest $Url
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $Dest)) { throw "Download failed ($LASTEXITCODE): $Url" }
+  }
   # Node 24 portable runtime, matching package.json engines.
   $nodeDir = Join-Path $tools "node-v24.14.0-win-x64"
   if (-not (Test-Path (Join-Path $nodeDir "node.exe"))) {
