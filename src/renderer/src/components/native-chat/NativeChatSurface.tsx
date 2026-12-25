@@ -5,7 +5,10 @@ import {
   normalizeSyntaxColorScheme,
   SyntaxColorSchemeContext
 } from '@/lib/syntax-highlighting/syntax-color-scheme'
-import { NATIVE_CHAT_APPEARANCE_ROOT_CLASS } from './appearance/native-chat-appearance-style'
+import {
+  NATIVE_CHAT_APPEARANCE_ROOT_CLASS,
+  type NativeChatAppearanceStyle
+} from './appearance/native-chat-appearance-style'
 import { NativeChatFindBar } from './viewport/find/NativeChatFindBar'
 import {
   NativeChatFindQueryContext,
@@ -23,6 +26,7 @@ export function NativeChatSurface({
   working,
   children,
   className,
+  appearanceOverrides,
   ...dataAttributes
 }: {
   surface: NativeChatSurfaceState
@@ -30,6 +34,8 @@ export function NativeChatSurface({
   children: ReactNode
   /** Extra root classes, e.g. `relative` for panes with a sliding sheet layer. */
   className?: string
+  /** Screen-specific appearance tokens layered over the shared chat appearance, e.g. group text width. */
+  appearanceOverrides?: Partial<NativeChatAppearanceStyle>
 } & Record<`data-${string}`, string | undefined>): React.JSX.Element {
   const {
     rootRef,
@@ -64,7 +70,7 @@ export function NativeChatSurface({
         'flex h-full min-h-0 w-full flex-col outline-none [container-type:size]',
         className
       )}
-      style={appearance}
+      style={appearanceOverrides ? { ...appearance, ...appearanceOverrides } : appearance}
       data-native-chat-scheme={appearance.colorScheme}
     >
       <SyntaxColorSchemeContext.Provider value={syntaxColorScheme}>

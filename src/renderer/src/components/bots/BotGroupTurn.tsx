@@ -1,7 +1,9 @@
 import { useUiLanguageRevision } from '@/i18n/use-ui-language-revision'
 import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import { useTranslate } from '@/i18n/use-translate'
-import { memo, useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo, useRef } from 'react'
+import { cn } from '@/lib/class-names'
+import { flashBotGroupTurn, useBotGroupTurnHighlight } from './bot-group-turn-highlight'
 import { useBotGroupTurnRows } from './use-bot-group-turn-rows'
 import { createNativeChatMessageListProjection } from '../native-chat/conversation/projection/native-chat-message-list-projection'
 import { ChevronDown, ChevronUp, Reply, Square } from 'lucide-react'
@@ -80,6 +82,7 @@ type BotGroupTurnProps = {
   onStop: (botId: string) => void
   onReply: (botId: string) => void
   scrollMessageToTop: (element: HTMLElement) => void
+  onReferenceFile?: (path: string) => boolean
 }
 
 // The session changes with every delta. The journal keeps each unchanged reply's rows stable.
@@ -119,6 +122,7 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
   onStop,
   onReply,
   scrollMessageToTop,
+  onReferenceFile,
   files,
   roomLinks,
   roomRows,
@@ -133,6 +137,7 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
   }): React.JSX.Element | null {
   const t = useTranslate()
   useUiLanguageRevision()
+  const turnHighlighted = useBotGroupTurnHighlight(turn.operationId)
   const traceMode = useBotGroupTraceMode()
   const [outputCollapsed, toggleOutputCollapsed] = useBotGroupOutputCollapsed(turn.operationId)
   const bot = useMemo(
@@ -222,6 +227,7 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
     [projected.conversation, turn.operationId, turn.answer, turn.reply]
   )
   // Each room turn opens its subagents in place, as a chat pane does, keyed to this turn.
+  const turnSectionRef = useRef<HTMLElement | null>(null)
   const subagentKey = `bot-group-turn:${turn.operationId}`
   const openId = useNativeChatOpenSubagent(subagentKey)?.agentId ?? null
   const subagentView = useMemo<NativeChatSubagentView>(
@@ -374,9 +380,15 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
       {line ? <BotGroupPeerRequestLine message={line} /> : null}
       <NativeChatLinkProviders links={{ onLinkClick, openFile }}>
         <section
+          ref={turnSectionRef}
           data-group-turn={turn.operationId}
           data-group-bot={turn.botId}
-          className="space-y-4"
+          className={cn(
+            'space-y-4 rounded-lg transition-[outline-color,background-color] duration-500',
+            turnHighlighted
+              ? 'bg-amber-500/[0.055] outline-2 outline-offset-2 outline-amber-400/75'
+              : 'outline-2 outline-offset-2 outline-transparent'
+          )}
           onKeyDown={(event) => closeNativeChatSubagentOnEscape(event, subagentKey)}
         >
           <NativeChatWorkingStatus
@@ -462,7 +474,18 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
                   <NativeChatTranscriptRowStack slots={rows} context={context} />
                 </NativeChatReplyBotContext>
               </NativeChatBotAnswerContext>
-              {!working ? <BotGroupOutputFiles files={outputFiles} opener={openFile} /> : null}
+              {!working ? (
+                <BotGroupOutputFiles
+                  files={outputFiles}
+                  opener={openFile}
+                  revealOwner={files?.runtimeContext.expectedExecutionHostId ?? 'unresolved'}
+                  onReference={onReferenceFile}
+                  onLocate={() => {
+                    if (turnSectionRef.current) scrollMessageToTop(turnSectionRef.current)
+                    flashBotGroupTurn(turn.operationId)
+                  }}
+                />
+              ) : null}
               <BotGroupLimitLine hostId={hostId} sessionId={turn.sessionId} items={items} />
             </>
           )}

@@ -35,10 +35,12 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
       'bot work list',
       'bot work forget',
       'bot tasks',
+      'bot task create',
       'bot task claim',
       'bot task update',
       'bot announcement ack',
-      'bot cards'
+      'bot cards',
+      'bot templates'
     ],
     load: async () => (await import('./bot-work.js')).BOT_WORK_HANDLERS
   },

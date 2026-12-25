@@ -119,6 +119,8 @@ export type NativeChatComposerProps = {
 export type NativeChatComposerHandle = {
   resend?: (text: string, imagePaths?: string[]) => boolean
   insertAgentReferences: (references: OrchestrationAgentReference[]) => boolean
+  /** Insert referenced workspace files as native file chips at the caret. */
+  insertFileReferences?: (paths: string[]) => boolean
   isComposing?: () => boolean
   /** `caretAtEnd` puts the caret after text already in the box; `glow` flashes the box once. */
   focus: (options?: { caretAtEnd?: boolean; glow?: boolean }) => boolean

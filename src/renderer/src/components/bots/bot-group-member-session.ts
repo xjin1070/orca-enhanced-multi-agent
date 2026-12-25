@@ -156,6 +156,7 @@ export function buildBotGroupMemberSessionSnapshot(input: {
 
 const snapshots = new Map<string, BotGroupMemberSessionSnapshot>()
 const listeners = new Set<() => void>()
+let sessionsRevision = 0
 const actions = new Map<string, () => Promise<{ accepted: boolean; error: string | null }>>()
 const modelActions = new Map<
   string,
@@ -164,7 +165,13 @@ const modelActions = new Map<
 const stopActions = new Map<string, () => Promise<{ accepted: boolean; error: string | null }>>()
 
 function emit(): void {
+  sessionsRevision += 1
   for (const listener of listeners) listener()
+}
+
+/** Monotonic revision for panels that summarize several member sessions. */
+export function getBotGroupMemberSessionsRevision(): number {
+  return sessionsRevision
 }
 
 function sameSnapshot(
@@ -290,6 +297,7 @@ export async function stopBotGroupMemberSession(
 
 export function resetBotGroupMemberSessionStoreForTests(): void {
   snapshots.clear()
+  sessionsRevision = 0
   actions.clear()
   modelActions.clear()
   stopActions.clear()

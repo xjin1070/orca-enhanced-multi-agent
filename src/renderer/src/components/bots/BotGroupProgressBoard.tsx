@@ -8,7 +8,7 @@ import {
   Search,
   Square
 } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/class-names'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -19,13 +19,15 @@ import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-gro
 import { formatContextTokenCount } from '../../../../shared/native-chat/native-chat-context-usage-summary'
 import { compactionSizeText } from './bot-group-compaction'
 import {
-  BOT_GROUP_ASSIGNMENT_STATUS_LABELS,
+  botGroupAssignmentDisplayLabel,
   BOT_GROUP_WORKFLOW_LABELS,
   useBotGroupWorkflow,
   type BotGroupWorkflowAssignment
 } from './bot-group-workflow'
 import { BotGroupAnnouncement } from './BotGroupAnnouncement'
+import { useBotGroupCollaborationSnapshot } from './bot-group-collaboration-store'
 import { BotPublicCardsPanel } from './BotPublicCardsPanel'
+import { BotGroupMemberContextMenu } from './BotGroupMemberContextMenu'
 import { openBotGroupOnboardingTour } from './bot-group-onboarding-state'
 import {
   ALL_AGENT_PROGRESS_VIEW_KEY,
@@ -40,16 +42,20 @@ import {
   type BotProgressViewMode
 } from './bot-group-progress-view'
 import {
+  botGroupMemberSessionSnapshot,
+  getBotGroupMemberSessionsRevision,
   resetBotGroupMemberContext,
   setBotGroupMemberEffort,
   setBotGroupMemberModel,
   stopBotGroupMemberSession,
+  subscribeBotGroupMemberSessions,
   useBotGroupMemberSession,
   type BotGroupMemberSessionSnapshot
 } from './bot-group-member-session'
 import type { MemberRead } from './use-bot-group-items'
 import {
   botGroupProgressTotals,
+  botGroupTaskItems,
   summarizeBotGroupProgress,
   type BotProgressCard,
   type BotProgressStatus
@@ -58,8 +64,8 @@ import {
 const STATUS_META: Record<BotProgressStatus, { label: string; dot: string; badge: string }> = {
   working: {
     label: '工作中',
-    dot: 'bg-amber-500',
-    badge: 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+    dot: 'bg-emerald-500',
+    badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
   },
   'needs-you': {
     label: '需要你',
@@ -676,7 +682,8 @@ function MemberAssignmentLine({
               : 'bg-muted text-muted-foreground'
         )}
       >
-        {BOT_GROUP_ASSIGNMENT_STATUS_LABELS[assignment.status]}
+        {botGroupAssignmentDisplayLabel(assignment)}
+        {assignment.progress !== undefined ? ` ${assignment.progress}%` : ''}
       </span>
     </div>
   )
@@ -714,7 +721,8 @@ function CompactProgressSummary({
       ) : null}
       {assignment ? (
         <span data-bot-assignment={assignment.status} className="w-full truncate">
-          · {assignment.title}（{BOT_GROUP_ASSIGNMENT_STATUS_LABELS[assignment.status]}）
+          · {assignment.title}（{botGroupAssignmentDisplayLabel(assignment)}
+          {assignment.progress !== undefined ? ` ${assignment.progress}%` : ''}）
         </span>
       ) : null}
     </div>
@@ -722,6 +730,7 @@ function CompactProgressSummary({
 }
 function ProgressCard({
   card,
+  bot,
   sessionId,
   viewMode,
   onViewModeChange,
@@ -731,6 +740,7 @@ function ProgressCard({
   waitingForLead
 }: {
   card: BotProgressCard
+  bot: BotRecord | undefined
   sessionId: string | undefined
   viewMode: BotProgressViewMode
   onViewModeChange: (mode: BotProgressViewMode) => void
@@ -740,8 +750,9 @@ function ProgressCard({
   waitingForLead: boolean
 }): React.JSX.Element {
   const meta = STATUS_META[card.status]
+  const running = card.status === 'working' || assignment?.status === 'running'
   const session = useBotGroupMemberSession(sessionId)
-  return (
+  const row = (
     <li
       data-bot-progress={card.status}
       data-bot-progress-key={card.key}
@@ -768,17 +779,29 @@ function ProgressCard({
       className="cursor-pointer rounded-md border border-border/60 bg-background/60 px-2 py-1.5 transition-colors hover:border-border focus-visible:outline-2 focus-visible:outline-amber-500"
     >
       <div className="flex min-w-0 items-center gap-1.5">
-        {card.status === 'working' ? (
-          <LoaderCircle aria-hidden className="size-3 shrink-0 animate-spin text-amber-500" />
-        ) : (
-          <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', meta.dot)} />
-        )}
+        <span
+          aria-hidden
+          data-bot-progress-dot=""
+          data-bot-progress-dot-status={card.status}
+          className={cn('size-1.5 shrink-0 rounded-full', running ? 'bg-emerald-500' : meta.dot)}
+        />
         <span
           className="min-w-0 flex-1 truncate text-xs font-medium text-foreground"
           title={card.name}
         >
           {card.name}
         </span>
+        {running ? (
+          <span
+            role="img"
+            aria-label="运行中"
+            title="运行中"
+            data-bot-running-icon=""
+            className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+          >
+            <LoaderCircle aria-hidden className="size-3 animate-spin" />
+          </span>
+        ) : null}
         {badge ? (
           <span
             data-bot-lead-badge=""
@@ -849,6 +872,7 @@ function ProgressCard({
       )}
     </li>
   )
+  return bot ? <BotGroupMemberContextMenu bot={bot}>{row}</BotGroupMemberContextMenu> : row
 }
 
 /** Right-sidebar PoC: one live card per Bot with current work, completed and unfinished task counts. */
@@ -861,25 +885,34 @@ export function BotGroupProgressBoard({
   reads: readonly MemberRead[]
   group: BotGroupRecord
 }): React.JSX.Element | null {
+  const collaboration = useBotGroupCollaborationSnapshot(group.id)
+  // Subscribe once to the live session store; each card reads its member's current snapshot below.
+  useSyncExternalStore(subscribeBotGroupMemberSessions, getBotGroupMemberSessionsRevision, () => 0)
   const cards = useMemo(
     () =>
       summarizeBotGroupProgress(
         members.map((bot) => {
           const read = reads.find((candidate) => botRefKey(candidate.bot) === botRefKey(bot))
+          const sessionId = group.members.find((member) => member.botId === bot.id)?.sessionId
+          const session = sessionId ? botGroupMemberSessionSnapshot(sessionId) : undefined
+          const taskItems = botGroupTaskItems(
+            (collaboration.tasks ?? []).filter((task) => task.assigneeBotId === bot.id)
+          )
           return {
             key: `${bot.hostId}:${bot.id}`,
             name: bot.name,
-            working: read?.working ?? 0,
+            working: taskItems.length > 0 ? 0 : (read?.working ?? 0),
+            liveWorking: session?.isWorking === true || session?.busy === true,
             needsYou: read?.needsYou ?? 0,
             offline: read?.offline ?? false,
             state: read ? read.state : 'loading',
             chatReady: read?.chatReady,
-            items: read?.list.items ?? [],
-            counts: read?.list.read?.counts
+            items: taskItems.length > 0 ? taskItems : (read?.list.items ?? []),
+            counts: taskItems.length > 0 ? undefined : read?.list.read?.counts
           }
         })
       ),
-    [members, reads]
+    [collaboration.tasks, group, members, reads]
   )
   const workflow = useBotGroupWorkflow(group.id)
   const [viewModes, setViewModes] = useState(() => readBotProgressViewModes())
@@ -1013,6 +1046,7 @@ export function BotGroupProgressBoard({
               <ProgressCard
                 key={card.key}
                 card={card}
+                bot={bot}
                 sessionId={sessionId}
                 viewMode={adaptiveProgressViewMode(
                   progressViewModeFor(viewModes, card.key),

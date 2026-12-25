@@ -144,7 +144,7 @@ it('shows the all-clear with group name when one member resumes in an otherwise 
   expect(screen.getByRole('status').textContent).toBe('Nothing needs you in Release crew')
 })
 
-it('hides rows from another group under group scope and labels them under Everywhere', () => {
+it('hides rows from another group and never offers an all-groups scope', () => {
   members = [first, second]
   const harbor: BotGroup = {
     ...group,
@@ -174,9 +174,11 @@ it('hides rows from another group under group scope and labels them under Everyw
   expect(screen.queryByText('Pick retention window for Cinder logs')).toBeNull()
   expect(screen.queryByText('Cinder')).toBeNull()
 
-  fireEvent.click(screen.getByRole('button', { name: 'Show everywhere' }))
-  expect(screen.getByText('Pick retention window for Cinder logs')).toBeTruthy()
-  expect(screen.getByText('Cinder')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Show everywhere' })).toBeNull()
+  // The filter still offers member filters, but no scope switch that could reveal Cinder's rows.
+  fireEvent.click(screen.getByRole('button', { name: /Filter items/ }))
+  expect(screen.queryByRole('menuitemradio', { name: 'Everywhere' })).toBeNull()
+  expect(screen.queryByText('Pick retention window for Cinder logs')).toBeNull()
 })
 
 const paired = { ...first, id: 'p', name: 'Paired bot', hostId: 'runtime:env-1' }

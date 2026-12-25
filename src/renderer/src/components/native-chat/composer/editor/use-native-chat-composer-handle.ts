@@ -99,6 +99,15 @@ export function useNativeChatComposerHandle(
         input.focus()
         return true
       },
+      insertFileReferences: (paths) => {
+        const input = textareaRef.current
+        if (!input || input.disabled || !input.insertFileReferences || isComposing()) {
+          return false
+        }
+        input.insertFileReferences(paths)
+        input.focus()
+        return true
+      },
       isComposing,
       focus,
       resend: args.resend,
@@ -118,6 +127,7 @@ export function useNativeChatComposerHandle(
       args.resend,
       insertTypedText,
       insertPastedTextOrFile,
+      // insertFileReferences reads the textarea method live; no extra dependency.
       acceptsText,
       appendText,
       handlePasteEvent,

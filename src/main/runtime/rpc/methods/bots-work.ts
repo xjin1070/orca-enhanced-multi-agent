@@ -7,12 +7,15 @@ import { runtimeBotGroups } from '../../../bots/bot-group-runtime'
 import {
   BotGroupBotAnnouncementAck,
   BotGroupBotTaskList,
+  BotGroupBotTaskCreate,
+  BotGroupBotTemplateList,
   BotGroupBotTaskClaim,
   BotGroupBotTaskUpdate
 } from '../../../../shared/bots/bot-group-collaboration'
 import {
   acknowledgeAnnouncement,
   atomicClaimTask,
+  createBotSubtask,
   readCollaboration,
   updateTask
 } from './bot-group-collaboration'
@@ -81,6 +84,30 @@ export const BOT_WORK_METHODS = [
         throw new InvalidArgumentError('This session is not a member of that Bot group.')
       const snapshot = readCollaboration(context.runtime, room.group.id)
       return { groupId: room.group.id, botId: bot.id, botName: bot.name, tasks: snapshot.tasks }
+    }
+  }),
+  defineMethod({
+    name: 'bots.tasks.create',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupBotTaskCreate,
+    handler: async (params, context) => {
+      const caller = callerOf(params.callerSessionId, context)
+      if (!caller)
+        throw new InvalidArgumentError(
+          'Subtask creation must run from a collaboration group member session.'
+        )
+      const bot = botOf({ callerSessionId: params.callerSessionId }, context)
+      const room = runtimeBotGroups(context.runtime).store.memberOf(caller)
+      if (!room || room.member.botId !== bot.id)
+        throw new InvalidArgumentError('This session is not a member of that Bot group.')
+      return createBotSubtask(
+        context.runtime,
+        room.group.id,
+        bot.id,
+        room.group.members.map((member) => member.botId),
+        params
+      )
     }
   }),
   defineMethod({
@@ -169,6 +196,29 @@ export const BOT_WORK_METHODS = [
         cards: readCollaboration(context.runtime, room.group.id).cards.filter((card) =>
           ids.has(card.botId)
         )
+      }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groupTemplates.list',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupBotTemplateList,
+    handler: async (params, context) => {
+      const caller = callerOf(params.callerSessionId, context)
+      if (!caller)
+        throw new InvalidArgumentError(
+          'Group template lookup must run from a group member session.'
+        )
+      const bot = botOf({ callerSessionId: params.callerSessionId }, context)
+      const room = runtimeBotGroups(context.runtime).store.memberOf(caller)
+      if (!room || room.member.botId !== bot.id)
+        throw new InvalidArgumentError('This session is not a member of that Bot group.')
+      return {
+        groupId: room.group.id,
+        botId: bot.id,
+        botName: bot.name,
+        templates: readCollaboration(context.runtime, room.group.id).templates
       }
     }
   }),

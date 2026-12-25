@@ -12,7 +12,11 @@ import {
   publishAnnouncement,
   readCollaboration,
   stopTask,
-  updateTask
+  updateTask,
+  savePromptTemplate,
+  deletePromptTemplate,
+  createBotSubtask,
+  deleteTask
 } from './bot-group-collaboration'
 
 function memoryRuntime(db = new DatabaseSync(':memory:')) {
@@ -187,4 +191,299 @@ describe('public collaboration cards', () => {
     expect(readCollaboration(runtime, groupId).cards).toEqual([])
     db.close()
   })
+})
+
+describe('group shared prompt templates', () => {
+  it('keeps owner-authored templates in one group with revision checks and independent personal storage', () => {
+    const { db, runtime } = memoryRuntime()
+    expect(readCollaboration(runtime, groupId).templates).toEqual([])
+    let snapshot = savePromptTemplate(runtime, {
+      groupId,
+      title: '  本群交付  ',
+      content: '  只返回结果和验证证据。  ',
+      tags: ['#交付', '交付', '协作', 'a', 'b', 'c', 'd'],
+      pinned: true
+    })
+    const created = snapshot.templates[0]!
+    expect(created).toMatchObject({
+      groupId,
+      revision: 1,
+      title: '本群交付',
+      content: '只返回结果和验证证据。',
+      tags: ['交付', '协作', 'a', 'b', 'c'],
+      pinned: true
+    })
+    expect(readCollaboration(runtime, 'other-group').templates).toEqual([])
+    snapshot = savePromptTemplate(runtime, {
+      groupId,
+      templateId: created.id,
+      expectedRevision: 1,
+      title: '本群交付 v2',
+      content: '先给证据，再给结论。',
+      tags: ['交付'],
+      pinned: false
+    })
+    expect(snapshot.templates[0]).toMatchObject({
+      id: created.id,
+      revision: 2,
+      title: '本群交付 v2',
+      pinned: false
+    })
+    expect(() =>
+      savePromptTemplate(runtime, {
+        groupId,
+        templateId: created.id,
+        expectedRevision: 1,
+        title: 'stale',
+        content: 'stale',
+        tags: [],
+        pinned: false
+      })
+    ).toThrow(/刷新/)
+    expect(() =>
+      savePromptTemplate(runtime, {
+        groupId: 'other-group',
+        templateId: created.id,
+        expectedRevision: 2,
+        title: 'cross-group',
+        content: 'must not cross',
+        tags: [],
+        pinned: false
+      })
+    ).toThrow(/不存在/)
+    expect(() =>
+      deletePromptTemplate(runtime, {
+        groupId,
+        templateId: created.id,
+        expectedRevision: 1
+      })
+    ).toThrow(/刷新/)
+    expect(readCollaboration(runtime, groupId).templates).toHaveLength(1)
+    snapshot = deletePromptTemplate(runtime, {
+      groupId,
+      templateId: created.id,
+      expectedRevision: 2
+    })
+    expect(snapshot.templates).toEqual([])
+    expect(readCollaboration(runtime, groupId).updatedAt).toBeGreaterThan(0)
+    db.close()
+  })
+})
+
+describe('lead-authored durable subtasks', () => {
+  it('lets only the Bot assigned the parent task delegate to group members and feeds child progress into totals', () => {
+    const { db, runtime } = memoryRuntime()
+    const parent = createTask(runtime, {
+      groupId,
+      title: '统筹：交付发布说明',
+      assigneeBotId: 'lead',
+      weight: 1
+    }).tasks[0]!
+    expect(parent).toMatchObject({ status: 'claimed', assigneeBotId: 'lead', revision: 1 })
+    const created = createBotSubtask(runtime, groupId, 'lead', ['lead', 'dev', 'reviewer'], {
+      parentTaskId: parent.id,
+      title: '实现发布说明生成器',
+      description: '验收：生成 Markdown 并通过单测',
+      assigneeBotId: 'dev',
+      weight: 2
+    })
+    expect(created.task).toMatchObject({
+      parentTaskId: parent.id,
+      assigneeBotId: 'dev',
+      status: 'claimed',
+      progress: 0,
+      revision: 1
+    })
+    const unassigned = createBotSubtask(runtime, groupId, 'lead', ['lead', 'dev'], {
+      parentTaskId: parent.id,
+      title: '补充边界用例'
+    })
+    expect(unassigned.task).toMatchObject({ status: 'pending', assigneeBotId: null })
+    expect(() =>
+      createBotSubtask(runtime, groupId, 'dev', ['lead', 'dev'], {
+        parentTaskId: parent.id,
+        title: '越权拆分'
+      })
+    ).toThrow(/父任务/)
+    expect(() =>
+      createBotSubtask(runtime, groupId, 'lead', ['lead', 'dev'], {
+        parentTaskId: parent.id,
+        title: '非法指派',
+        assigneeBotId: 'outsider'
+      })
+    ).toThrow(/本群成员/)
+    const advanced = updateTask(runtime, {
+      groupId,
+      taskId: created.task.id,
+      expectedRevision: 1,
+      patch: { status: 'in_progress', progress: 50 }
+    })
+    expect(advanced.tasks.find((task) => task.id === created.task.id)).toMatchObject({
+      status: 'in_progress',
+      progress: 50,
+      revision: 2
+    })
+    // Rollup parent is excluded from totals; leaves: weight 2 at 50%, weight 1 at 0% => 33%.
+    expect(advanced.totalProgress).toBe(33)
+    expect(advanced.tasks.find((task) => task.id === parent.id)).toMatchObject({
+      progressMode: 'rollup',
+      progress: 33
+    })
+    db.close()
+  })
+})
+
+describe('task pool deletion', () => {
+  it('deletes a durable task with a revision guard and notifies collaboration watchers', () => {
+    const { db, runtime } = memoryRuntime()
+    const task = createTask(runtime, { groupId, title: '待清理任务' }).tasks[0]!
+    const before = readCollaboration(runtime, groupId).updatedAt
+    expect(() =>
+      deleteTask(runtime, { groupId, taskId: task.id, expectedRevision: task.revision + 1 })
+    ).toThrow(/刷新/)
+    const after = deleteTask(runtime, { groupId, taskId: task.id, expectedRevision: task.revision })
+    expect(after.tasks).toEqual([])
+    expect(after.updatedAt).toBeGreaterThanOrEqual(before)
+    expect(() =>
+      deleteTask(runtime, { groupId, taskId: task.id, expectedRevision: task.revision })
+    ).toThrow(/不存在/)
+    db.close()
+  })
+})
+
+describe('automatic progress lifecycle', () => {
+  it('rejects manual rollup edits, derives weighted child progress and enforces review/done floors', () => {
+    const { db, runtime } = memoryRuntime()
+    let snap = createTask(runtime, {
+      groupId,
+      title: '统筹：自动进度',
+      assigneeBotId: 'lead',
+      progressMode: 'rollup',
+      weight: 1
+    })
+    const parent = snap.tasks[0]!
+    expect(parent).toMatchObject({ progressMode: 'rollup', progress: 0, status: 'claimed' })
+    expect(() =>
+      updateTask(runtime, {
+        groupId,
+        taskId: parent.id,
+        expectedRevision: parent.revision,
+        patch: { progress: 5 }
+      })
+    ).toThrow(/自动汇总/)
+    const childA = createBotSubtask(runtime, groupId, 'lead', ['lead', 'dev', 'qa'], {
+      parentTaskId: parent.id,
+      title: '实现 A',
+      assigneeBotId: 'dev',
+      weight: 2
+    }).task
+    const childB = createBotSubtask(runtime, groupId, 'lead', ['lead', 'dev', 'qa'], {
+      parentTaskId: parent.id,
+      title: '实现 B',
+      assigneeBotId: 'qa',
+      weight: 1
+    }).task
+    expect(childA).toMatchObject({ status: 'claimed', progress: 0 })
+    snap = updateTask(runtime, {
+      groupId,
+      taskId: parent.id,
+      expectedRevision: parent.revision,
+      patch: { status: 'in_progress' }
+    })
+    expect(snap.tasks.find((task) => task.id === parent.id)?.status).toBe('in_progress')
+    snap = updateTask(runtime, {
+      groupId,
+      taskId: childA.id,
+      expectedRevision: 1,
+      patch: { status: 'in_progress', progress: 50 }
+    })
+    expect(snap.tasks.find((task) => task.id === parent.id)?.progress).toBe(33)
+    expect(snap.totalProgress).toBe(33)
+    snap = updateTask(runtime, {
+      groupId,
+      taskId: childA.id,
+      expectedRevision: 2,
+      patch: { status: 'review' }
+    })
+    expect(snap.tasks.find((task) => task.id === childA.id)).toMatchObject({ progress: 95 })
+    expect(snap.tasks.find((task) => task.id === parent.id)?.progress).toBe(63)
+    const currentParent = snap.tasks.find((task) => task.id === parent.id)!
+    expect(() =>
+      updateTask(runtime, {
+        groupId,
+        taskId: parent.id,
+        expectedRevision: currentParent.revision,
+        patch: { status: 'review' }
+      })
+    ).toThrow(/仍有子任务未完成/)
+    snap = updateTask(runtime, {
+      groupId,
+      taskId: childA.id,
+      expectedRevision: 3,
+      patch: { status: 'done' }
+    })
+    expect(snap.tasks.find((task) => task.id === childA.id)?.progress).toBe(100)
+    expect(snap.tasks.find((task) => task.id === parent.id)?.progress).toBe(67)
+    snap = updateTask(runtime, {
+      groupId,
+      taskId: childB.id,
+      expectedRevision: 1,
+      patch: { status: 'in_progress' }
+    })
+    expect(snap.tasks.find((task) => task.id === childB.id)?.progress).toBe(0)
+    snap = updateTask(runtime, {
+      groupId,
+      taskId: childB.id,
+      expectedRevision: 2,
+      patch: { status: 'done' }
+    })
+    expect(snap.tasks.find((task) => task.id === parent.id)?.progress).toBe(100)
+    expect(snap.totalProgress).toBe(100)
+    const readyParent = snap.tasks.find((task) => task.id === parent.id)!
+    snap = updateTask(runtime, {
+      groupId,
+      taskId: parent.id,
+      expectedRevision: readyParent.revision,
+      patch: { status: 'review' }
+    })
+    expect(snap.tasks.find((task) => task.id === parent.id)).toMatchObject({
+      status: 'review',
+      progress: 100
+    })
+    db.close()
+  })
+})
+
+it('delivers a rollup task directly when no children were delegated and counts its completed progress', () => {
+  const { db, runtime } = memoryRuntime()
+  let snap = createTask(runtime, {
+    groupId,
+    title: '统筹：直接交付',
+    assigneeBotId: 'lead',
+    progressMode: 'rollup'
+  })
+  const task = snap.tasks[0]!
+  snap = updateTask(runtime, {
+    groupId,
+    taskId: task.id,
+    expectedRevision: 1,
+    patch: { status: 'in_progress' }
+  })
+  expect(snap.tasks[0]).toMatchObject({ status: 'in_progress', progress: 0 })
+  snap = updateTask(runtime, {
+    groupId,
+    taskId: task.id,
+    expectedRevision: 2,
+    patch: { status: 'review' }
+  })
+  expect(snap.tasks[0]).toMatchObject({ status: 'review', progress: 95 })
+  snap = updateTask(runtime, {
+    groupId,
+    taskId: task.id,
+    expectedRevision: 3,
+    patch: { status: 'done' }
+  })
+  expect(snap.tasks[0]).toMatchObject({ status: 'done', progress: 100 })
+  expect(snap.totalProgress).toBe(100)
+  db.close()
 })

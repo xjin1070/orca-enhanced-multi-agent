@@ -12,6 +12,7 @@ import { botFailure, botFailureText } from '../../../../shared/bots/bot-failure-
 import { botGroupCompactCommand } from '../../../../shared/bots/bot-group-compact-command'
 import { botGroupQuotedReplyDraft, roomMentions } from '../../../../shared/bots/bot-group-mentions'
 import type { BotGroup, BotGroupMessage } from '../../../../shared/bots/bot-group'
+import type { BotGroupTask } from '../../../../shared/bots/bot-group-collaboration'
 import {
   discardBotItemPendingUpload,
   prepareBotItemPendingUpload,
@@ -28,9 +29,11 @@ import type { BotGroupSession } from './BotGroupSessionReader'
 import { useBotHostLabel } from './use-bot-host-label'
 import { useBotGroupCommands } from './use-bot-group-commands'
 import {
+  botGroupWorkflowTaskDraft,
   recordBotGroupWorkflowDispatch,
   useBotGroupWorkflow,
-  workflowOutgoingText
+  workflowOutgoingText,
+  workflowTaskPoolNotice
 } from './bot-group-workflow'
 import {
   type BotGroupPendingPost,
@@ -227,6 +230,18 @@ export function useBotGroupComposerTransport(props: {
           /* group context is auxiliary; never block the user's message on it */
         }
       }
+      let poolTask: BotGroupTask | null = null
+      const taskDraft = botGroupWorkflowTaskDraft(config, text)
+      if (taskDraft) {
+        const created = await callBotRpc<{
+          snapshot: { tasks: BotGroupTask[] }
+          task?: BotGroupTask
+        }>(sendGroup, 'bots.groups.tasks.create', { groupId: sendGroup.id, ...taskDraft })
+        poolTask = created.task ?? created.snapshot.tasks.at(-1) ?? null
+        if (!poolTask) throw new Error('任务已创建，但后端没有返回任务编号。')
+        const leadName = config.leadBotId ? names[config.leadBotId] : undefined
+        outgoingText = workflowTaskPoolNotice(poolTask, config, leadName) + '\n' + outgoingText
+      }
       const { message } = await callBotRpc<{ message: BotGroupMessage }>(
         sendGroup,
         'bots.groups.send',
@@ -251,7 +266,8 @@ export function useBotGroupComposerTransport(props: {
         sendGroup.id,
         config,
         sendGroup.members.map((member) => member.botId),
-        text
+        text,
+        poolTask
       )
       onSent(message)
       onError(null)

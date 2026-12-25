@@ -1,26 +1,35 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { z } from 'zod'
 import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
 import type {
   BotGroupAnnouncement,
   BotGroupAnnouncementAttachment,
   BotGroupAnnouncementRead,
   BotGroupCollaborationSnapshot,
+  BotPublicCard,
+  BotGroupPromptTemplate,
   BotGroupTask,
   BotGroupTaskPatch,
   BotGroupTaskStatus
 } from '../../../../shared/bots/bot-group-collaboration'
-import type {
+import {
   BotGroupAnnouncementPublish,
   BotGroupAnnouncementAck,
   BotGroupTaskCreate,
   BotGroupTaskUpdate,
-  BotGroupTaskStop
+  BotGroupTaskStop,
+  BotGroupTaskDelete,
+  BotGroupPromptTemplateSave,
+  BotGroupPromptTemplateDelete,
+  BotGroupBotTaskCreate
 } from '../../../../shared/bots/bot-group-collaboration'
 
 type Db = OrchestrationDb['db']
 type RuntimeWithDb = { getOrchestrationDb(): OrchestrationDb }
+
+class InvalidBotSubtaskError extends Error {}
 
 function database(runtime: unknown): Db {
   return (runtime as RuntimeWithDb).getOrchestrationDb().db
@@ -50,6 +59,16 @@ export function ensureBotGroupCollaborationTables(db: Db): void {
       updated_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS bot_group_tasks_group ON bot_group_tasks(group_id, ordinal);
+    CREATE TABLE IF NOT EXISTS bot_group_prompt_templates (
+      id TEXT PRIMARY KEY,
+      group_id TEXT NOT NULL,
+      ordinal INTEGER NOT NULL,
+      revision INTEGER NOT NULL,
+      record TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS bot_group_prompt_templates_group ON bot_group_prompt_templates(group_id, ordinal);
+    CREATE TABLE IF NOT EXISTS bot_group_collaboration_stamps (group_id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS bot_public_cards (bot_id TEXT PRIMARY KEY, record TEXT NOT NULL, updated_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS bot_group_card_deliveries (group_id TEXT NOT NULL, bot_id TEXT NOT NULL, cards_hash TEXT NOT NULL, delivered_at INTEGER NOT NULL, PRIMARY KEY (group_id, bot_id));
   `)
@@ -101,13 +120,26 @@ export function readCollaboration(
   )
     .map((row) => parseJson<BotGroupTask>(row.record))
     .filter((task): task is BotGroupTask => task !== null)
-  const totalWeight = tasks.reduce((sum, task) => sum + task.weight, 0)
-  const weighted = tasks.reduce(
+  // Rollup parents with children mirror those children; counting both would double-weight the work.
+  // A rollup task that delivered directly with no children remains a leaf and counts itself.
+  const parentIds = new Set(tasks.map((task) => task.parentTaskId).filter(Boolean))
+  const leafTasks = tasks.filter(
+    (task) => task.progressMode !== 'rollup' || !parentIds.has(task.id)
+  )
+  const totalWeight = leafTasks.reduce((sum, task) => sum + task.weight, 0)
+  const weighted = leafTasks.reduce(
     (sum, task) =>
       sum +
       task.weight * (task.status === 'done' ? 100 : task.status === 'canceled' ? 0 : task.progress),
     0
   )
+  const templates = (
+    db
+      .prepare('SELECT record FROM bot_group_prompt_templates WHERE group_id = ? ORDER BY ordinal')
+      .all(groupId) as { record: string }[]
+  )
+    .map((row) => parseJson<BotGroupPromptTemplate>(row.record))
+    .filter((template): template is BotGroupPromptTemplate => template !== null)
   const cards = (
     db.prepare('SELECT record FROM bot_public_cards ORDER BY bot_id').all() as { record: string }[]
   )
@@ -136,6 +168,12 @@ export function readCollaboration(
     ...(db.prepare('SELECT updated_at FROM bot_group_tasks WHERE group_id = ?').all(groupId) as {
       updated_at: number
     }[]),
+    ...(db
+      .prepare('SELECT updated_at FROM bot_group_prompt_templates WHERE group_id = ?')
+      .all(groupId) as { updated_at: number }[]),
+    ...(db
+      .prepare('SELECT updated_at FROM bot_group_collaboration_stamps WHERE group_id = ?')
+      .all(groupId) as { updated_at: number }[]),
     ...(db.prepare('SELECT updated_at FROM bot_public_cards').all() as { updated_at: number }[]),
     ...(db
       .prepare(
@@ -148,6 +186,7 @@ export function readCollaboration(
     announcement,
     reads,
     tasks,
+    templates,
     cards,
     cardDeliveries,
     totalProgress: totalWeight > 0 ? Math.round(weighted / totalWeight) : 0,
@@ -173,7 +212,7 @@ export async function waitCollaboration(
 
 export function publishAnnouncement(
   runtime: unknown,
-  input: BotGroupAnnouncementPublish,
+  input: z.infer<typeof BotGroupAnnouncementPublish>,
   storageRoot?: string
 ): BotGroupAnnouncement {
   const db = database(runtime)
@@ -225,7 +264,7 @@ export function publishAnnouncement(
 
 export function acknowledgeAnnouncement(
   runtime: unknown,
-  input: BotGroupAnnouncementAck
+  input: z.infer<typeof BotGroupAnnouncementAck>
 ): BotGroupAnnouncementRead {
   const db = database(runtime)
   ensureBotGroupCollaborationTables(db)
@@ -271,7 +310,7 @@ function validateParent(
 
 export function createTask(
   runtime: unknown,
-  input: BotGroupTaskCreate
+  input: z.infer<typeof BotGroupTaskCreate>
 ): BotGroupCollaborationSnapshot {
   const db = database(runtime)
   ensureBotGroupCollaborationTables(db)
@@ -287,6 +326,7 @@ export function createTask(
     status: input.assigneeBotId ? 'claimed' : 'pending',
     assigneeBotId: input.assigneeBotId ?? null,
     progress: 0,
+    progressMode: input.progressMode ?? 'manual',
     weight: input.weight ?? 1,
     priority: input.priority ?? 'normal',
     parentTaskId: input.parentTaskId ?? null,
@@ -298,12 +338,122 @@ export function createTask(
   db.prepare(
     'INSERT INTO bot_group_tasks(id, group_id, ordinal, revision, record, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
   ).run(task.id, input.groupId, ordinal, task.revision, JSON.stringify(task), now)
+  if (task.parentTaskId) {
+    markTaskAsRollup(db, input.groupId, task.parentTaskId, now)
+    recalculateRollupAncestors(db, input.groupId, task.parentTaskId, now)
+  }
   return readCollaboration(runtime, input.groupId)
+}
+
+/** Once a task owns a child, its progress is derived from weighted children and can no longer be dragged. */
+function markTaskAsRollup(db: Db, groupId: string, taskId: string, now: number): void {
+  const row = db
+    .prepare('SELECT revision, record FROM bot_group_tasks WHERE id = ? AND group_id = ?')
+    .get(taskId, groupId) as { revision: number; record: string } | undefined
+  if (!row) return
+  const task = parseJson<BotGroupTask>(row.record)
+  if (!task || task.progressMode === 'rollup') return
+  const next: BotGroupTask = {
+    ...task,
+    progressMode: 'rollup',
+    progress: 0,
+    revision: row.revision + 1,
+    updatedAt: now
+  }
+  db.prepare(
+    'UPDATE bot_group_tasks SET revision = ?, record = ?, updated_at = ? WHERE id = ? AND group_id = ? AND revision = ?'
+  ).run(next.revision, JSON.stringify(next), now, taskId, groupId, row.revision)
+}
+
+/** Weighted child rollup, propagated up through nested rollup parents without touching leaf progress. */
+function recalculateRollupAncestors(
+  db: Db,
+  groupId: string,
+  parentId: string | null,
+  now: number
+): void {
+  let currentId = parentId
+  const visited = new Set<string>()
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId)
+    const rows = db
+      .prepare('SELECT record FROM bot_group_tasks WHERE group_id = ?')
+      .all(groupId) as { record: string }[]
+    const tasks = rows
+      .map((row) => parseJson<BotGroupTask>(row.record))
+      .filter((task): task is BotGroupTask => task !== null)
+    const parent = tasks.find((task) => task.id === currentId)
+    if (!parent || parent.progressMode !== 'rollup') break
+    const children = tasks.filter((task) => task.parentTaskId === parent.id)
+    const totalWeight = children.reduce((sum, child) => sum + child.weight, 0)
+    const nextProgress =
+      totalWeight > 0
+        ? Math.round(
+            children.reduce(
+              (sum, child) =>
+                sum +
+                child.weight *
+                  (child.status === 'done'
+                    ? 100
+                    : child.status === 'canceled'
+                      ? 0
+                      : child.progress),
+              0
+            ) / totalWeight
+          )
+        : 0
+    if (nextProgress !== parent.progress) {
+      const next: BotGroupTask = {
+        ...parent,
+        progress: nextProgress,
+        revision: parent.revision + 1,
+        updatedAt: now
+      }
+      const result = db
+        .prepare(
+          'UPDATE bot_group_tasks SET revision = ?, record = ?, updated_at = ? WHERE id = ? AND group_id = ? AND revision = ?'
+        )
+        .run(next.revision, JSON.stringify(next), now, next.id, groupId, parent.revision)
+      if (Number(result.changes) !== 1) throw new Error('父任务汇总时版本发生变化，请刷新后重试。')
+    }
+    currentId = parent.parentTaskId
+  }
+}
+
+/** A Bot that owns a parent task (the lead in lead mode) may delegate concrete subtasks to group members. */
+export function createBotSubtask(
+  runtime: unknown,
+  groupId: string,
+  callerBotId: string,
+  memberBotIds: readonly string[],
+  input: z.infer<typeof BotGroupBotTaskCreate>
+): { snapshot: BotGroupCollaborationSnapshot; task: BotGroupTask } {
+  const current = readCollaboration(runtime, groupId)
+  const parent = current.tasks.find((task) => task.id === input.parentTaskId)
+  if (!parent) throw new Error('父任务不存在或已经被删除。')
+  if (parent.assigneeBotId !== callerBotId)
+    throw new InvalidBotSubtaskError('只有被指派负责父任务的 Bot 才能为它创建子任务。')
+  if (!['claimed', 'in_progress', 'blocked', 'review'].includes(parent.status))
+    throw new InvalidBotSubtaskError('父任务已结束，不能继续创建子任务。')
+  if (input.assigneeBotId && !memberBotIds.includes(input.assigneeBotId))
+    throw new InvalidBotSubtaskError('子任务的负责人必须是本群成员。')
+  const snapshot = createTask(runtime, {
+    groupId,
+    title: input.title.trim(),
+    description: input.description?.trim(),
+    assigneeBotId: input.assigneeBotId ?? null,
+    parentTaskId: parent.id,
+    weight: input.weight,
+    priority: input.priority
+  })
+  const task = snapshot.tasks.at(-1)
+  if (!task) throw new Error('创建子任务后未能读取任务记录。')
+  return { snapshot, task }
 }
 
 export function updateTask(
   runtime: unknown,
-  input: BotGroupTaskUpdate
+  input: z.infer<typeof BotGroupTaskUpdate>
 ): BotGroupCollaborationSnapshot {
   const db = database(runtime)
   ensureBotGroupCollaborationTables(db)
@@ -320,19 +470,41 @@ export function updateTask(
   )
     throw new Error(`不能从「${existing.status}」直接切换到「${patch.status}」。`)
   validateParent(current.tasks, existing.id, patch.parentTaskId)
+  const rollup = existing.progressMode === 'rollup'
+  if (rollup && patch.progress !== undefined)
+    throw new Error('该任务的进度由子任务自动汇总，不能手动修改。')
+  const children = current.tasks.filter((task) => task.parentTaskId === existing.id)
+  if (rollup && children.length > 0 && (patch.status === 'review' || patch.status === 'done')) {
+    if (children.some((child) => child.status !== 'done'))
+      throw new Error('仍有子任务未完成，不能提交验收或标记完成。')
+  }
+  const now = Date.now()
   const next: BotGroupTask = {
     ...existing,
     ...patch,
     revision: existing.revision + 1,
-    updatedAt: Date.now()
+    updatedAt: now
   }
   if (patch.assigneeBotId === null && next.status === 'claimed') next.status = 'pending'
   if (patch.assigneeBotId && next.status === 'pending') next.status = 'claimed'
-  if (next.status === 'done') {
+  if (!rollup) {
+    if (next.status === 'done') next.progress = 100
+    else if (next.status === 'review') next.progress = Math.max(next.progress, 95)
+    else if (
+      next.status !== existing.status &&
+      (next.status === 'claimed' || next.status === 'pending')
+    )
+      next.progress = 0
+  } else if (children.length === 0 && next.status === 'done') {
+    // A lead that delivered directly without delegating still gets a truthful completed state.
     next.progress = 100
-    next.completedAt = next.updatedAt
+  } else if (children.length === 0 && next.status === 'review') {
+    next.progress = Math.max(existing.progress, 95)
+  } else {
+    next.progress = existing.progress
   }
-  if (next.status === 'stopped') next.stoppedAt = next.updatedAt
+  if (next.status === 'done') next.completedAt = now
+  if (next.status === 'stopped') next.stoppedAt = now
   next.progress = Math.max(0, Math.min(100, next.progress))
   db.prepare(
     'UPDATE bot_group_tasks SET revision = ?, record = ?, updated_at = ? WHERE id = ? AND group_id = ? AND revision = ?'
@@ -344,6 +516,8 @@ export function updateTask(
     input.groupId,
     existing.revision
   )
+  if (existing.parentTaskId)
+    recalculateRollupAncestors(db, input.groupId, existing.parentTaskId, now)
   return readCollaboration(runtime, input.groupId)
 }
 
@@ -368,10 +542,34 @@ export function atomicClaimTask(
   return readCollaboration(runtime, groupId)
 }
 
+/** Owner-only hard delete with optimistic revision check. */
+export function deleteTask(
+  runtime: unknown,
+  input: z.infer<typeof BotGroupTaskDelete>
+): BotGroupCollaborationSnapshot {
+  const db = database(runtime)
+  ensureBotGroupCollaborationTables(db)
+  const existing = readCollaboration(runtime, input.groupId).tasks.find(
+    (task) => task.id === input.taskId
+  )
+  if (!existing) throw new Error('任务不存在或已经删除。')
+  if (existing.revision !== input.expectedRevision)
+    throw new Error('任务已被其他操作更新，请刷新后重试。')
+  const result = db
+    .prepare('DELETE FROM bot_group_tasks WHERE id = ? AND group_id = ? AND revision = ?')
+    .run(input.taskId, input.groupId, input.expectedRevision)
+  if (Number(result.changes) !== 1) throw new Error('任务已被其他操作更新，请刷新后重试。')
+  const now = Date.now()
+  if (existing.parentTaskId)
+    recalculateRollupAncestors(db, input.groupId, existing.parentTaskId, now)
+  touchCollaborationGroup(db, input.groupId, now)
+  return readCollaboration(runtime, input.groupId)
+}
+
 export async function stopTask(
   runtime: { getOrchestrationDb(): OrchestrationDb },
   stopBot: (groupId: string, botId: string) => Promise<unknown>,
-  input: BotGroupTaskStop
+  input: z.infer<typeof BotGroupTaskStop>
 ): Promise<BotGroupCollaborationSnapshot> {
   const current = readCollaboration(runtime, input.groupId)
   const task = current.tasks.find((value) => value.id === input.taskId)
@@ -391,6 +589,105 @@ export async function stopTask(
     expectedRevision: task.revision,
     patch: { status: 'stopped' }
   })
+}
+
+function normalizeTemplateTags(tags: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const normalized: string[] = []
+  for (const raw of tags) {
+    const tag = raw.trim().replace(/^#+/, '').slice(0, 16)
+    if (!tag || seen.has(tag)) continue
+    seen.add(tag)
+    normalized.push(tag)
+    if (normalized.length >= 5) break
+  }
+  return normalized
+}
+
+function touchCollaborationGroup(db: Db, groupId: string, at: number): void {
+  db.prepare(
+    'INSERT INTO bot_group_collaboration_stamps(group_id, updated_at) VALUES (?, ?) ON CONFLICT(group_id) DO UPDATE SET updated_at = MAX(updated_at, excluded.updated_at)'
+  ).run(groupId, at)
+}
+
+/** Owner-authored upsert with optimistic revision checks; every template is scoped to exactly one group. */
+export function savePromptTemplate(
+  runtime: unknown,
+  input: z.infer<typeof BotGroupPromptTemplateSave>
+): BotGroupCollaborationSnapshot {
+  const db = database(runtime)
+  ensureBotGroupCollaborationTables(db)
+  const current = readCollaboration(runtime, input.groupId)
+  const now = Date.now()
+  const fields = {
+    title: input.title.trim(),
+    content: input.content.trim(),
+    tags: normalizeTemplateTags(input.tags),
+    pinned: input.pinned
+  }
+  if (!fields.title || !fields.content) throw new Error('模板标题和内容不能为空。')
+  if (input.templateId) {
+    if (!input.expectedRevision) throw new Error('编辑模板时必须提供版本号。')
+    const existing = current.templates.find((template) => template.id === input.templateId)
+    if (!existing) throw new Error('本群模板不存在或已经被删除。')
+    if (existing.revision !== input.expectedRevision)
+      throw new Error('模板已被其他操作更新，请刷新后重试。')
+    const next: BotGroupPromptTemplate = {
+      ...existing,
+      ...fields,
+      revision: existing.revision + 1,
+      updatedAt: now
+    }
+    const result = db
+      .prepare(
+        'UPDATE bot_group_prompt_templates SET revision = ?, record = ?, updated_at = ? WHERE id = ? AND group_id = ? AND revision = ?'
+      )
+      .run(next.revision, JSON.stringify(next), now, next.id, input.groupId, existing.revision)
+    if (Number(result.changes) !== 1) throw new Error('模板已被其他操作更新，请刷新后重试。')
+  } else {
+    const template: BotGroupPromptTemplate = {
+      id: randomUUID(),
+      groupId: input.groupId,
+      revision: 1,
+      ...fields,
+      createdAt: now,
+      updatedAt: now
+    }
+    const ordinalRow = db
+      .prepare(
+        'SELECT COALESCE(MAX(ordinal), 0) AS ordinal FROM bot_group_prompt_templates WHERE group_id = ?'
+      )
+      .get(input.groupId) as { ordinal?: number } | undefined
+    const ordinal = Number(ordinalRow?.ordinal ?? 0) + 1
+    db.prepare(
+      'INSERT INTO bot_group_prompt_templates(id, group_id, ordinal, revision, record, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(template.id, input.groupId, ordinal, template.revision, JSON.stringify(template), now)
+  }
+  touchCollaborationGroup(db, input.groupId, now)
+  return readCollaboration(runtime, input.groupId)
+}
+
+/** Owner-only delete with revision check; a deleted template never crosses into another group. */
+export function deletePromptTemplate(
+  runtime: unknown,
+  input: z.infer<typeof BotGroupPromptTemplateDelete>
+): BotGroupCollaborationSnapshot {
+  const db = database(runtime)
+  ensureBotGroupCollaborationTables(db)
+  const existing = readCollaboration(runtime, input.groupId).templates.find(
+    (template) => template.id === input.templateId
+  )
+  if (!existing) throw new Error('本群模板不存在或已经被删除。')
+  if (existing.revision !== input.expectedRevision)
+    throw new Error('模板已被其他操作更新，请刷新后重试。')
+  const result = db
+    .prepare(
+      'DELETE FROM bot_group_prompt_templates WHERE id = ? AND group_id = ? AND revision = ?'
+    )
+    .run(input.templateId, input.groupId, input.expectedRevision)
+  if (Number(result.changes) !== 1) throw new Error('模板已被其他操作更新，请刷新后重试。')
+  touchCollaborationGroup(db, input.groupId, Date.now())
+  return readCollaboration(runtime, input.groupId)
 }
 
 export function savePublicCard(

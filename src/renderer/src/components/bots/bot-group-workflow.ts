@@ -1,4 +1,8 @@
 import { useSyncExternalStore } from 'react'
+import type {
+  BotGroupTask,
+  BotGroupTaskStatus
+} from '../../../../shared/bots/bot-group-collaboration'
 
 export const BOT_GROUP_WORKFLOW_MODES = ['discuss', 'lead', 'claim', 'arena', 'strict'] as const
 export type BotGroupWorkflowMode = (typeof BOT_GROUP_WORKFLOW_MODES)[number]
@@ -8,6 +12,12 @@ export type BotGroupWorkflowAssignment = {
   title: string
   status: BotGroupAssignmentStatus
   assignedAt: number
+  /** Durable backend task fields when this assignment is backed by the group task pool. */
+  poolTaskId?: string
+  revision?: number
+  progress?: number
+  poolStatus?: BotGroupTaskStatus
+  parentTaskId?: string | null
 }
 export type BotGroupWorkflowConfig = {
   mode: BotGroupWorkflowMode
@@ -154,6 +164,158 @@ function shortBrief(text: string): string {
   return compact.length > 42 ? `${compact.slice(0, 41)}…` : compact
 }
 
+export type BotGroupWorkflowPoolTask = Pick<
+  BotGroupTask,
+  | 'id'
+  | 'revision'
+  | 'title'
+  | 'status'
+  | 'assigneeBotId'
+  | 'progress'
+  | 'parentTaskId'
+  | 'createdAt'
+>
+
+export type BotGroupWorkflowTaskDraft = {
+  title: string
+  description: string
+  assigneeBotId: string | null
+  progressMode?: 'rollup'
+}
+
+/** Durable tasks are created for member-claim and lead-coordination sends; commands and other modes are not tasks. */
+export function botGroupWorkflowTaskDraft(
+  config: BotGroupWorkflowConfig,
+  text: string
+): BotGroupWorkflowTaskDraft | null {
+  const trimmed = text.trim()
+  if (!trimmed || trimmed.startsWith('/')) return null
+  if (config.mode !== 'claim' && config.mode !== 'lead') return null
+  if (config.mode === 'lead' && !config.leadBotId) return null
+  const compact = trimmed.replace(/\s+/g, ' ')
+  const prefix = config.mode === 'lead' ? '统筹：' : ''
+  return {
+    title: prefix + compact.slice(0, 200 - prefix.length),
+    description: trimmed.slice(0, 10000),
+    assigneeBotId: config.mode === 'lead' ? config.leadBotId : null,
+    ...(config.mode === 'lead' ? { progressMode: 'rollup' as const } : {})
+  }
+}
+
+function assignmentStatus(status: BotGroupTaskStatus): BotGroupAssignmentStatus {
+  if (status === 'in_progress' || status === 'blocked') return 'running'
+  if (
+    status === 'review' ||
+    status === 'done' ||
+    status === 'stopped' ||
+    status === 'failed' ||
+    status === 'canceled'
+  )
+    return 'finished'
+  return 'pending'
+}
+
+/** Project durable tasks into the one-assignment-per-Bot summary used by the collaboration sidebar. */
+export function workflowAssignmentsFromPoolTasks(
+  tasks: readonly BotGroupWorkflowPoolTask[]
+): Record<string, BotGroupWorkflowAssignment> {
+  const rank: Record<BotGroupAssignmentStatus, number> = { running: 0, pending: 1, finished: 2 }
+  const assignments: Record<string, BotGroupWorkflowAssignment> = {}
+  for (const task of tasks) {
+    if (!task.assigneeBotId) continue
+    const status = assignmentStatus(task.status)
+    const next: BotGroupWorkflowAssignment = {
+      taskId: task.id,
+      title: task.title,
+      status,
+      assignedAt: task.createdAt,
+      poolTaskId: task.id,
+      revision: task.revision,
+      progress: task.progress,
+      poolStatus: task.status,
+      parentTaskId: task.parentTaskId
+    }
+    const existing = assignments[task.assigneeBotId]
+    if (!existing || rank[next.status] < rank[existing.status]) {
+      assignments[task.assigneeBotId] = next
+    }
+  }
+  return assignments
+}
+
+/** Pool-backed assignments use the durable task lifecycle, never the generic local pending/running/finished wording. */
+export function botGroupAssignmentDisplayLabel(assignment: BotGroupWorkflowAssignment): string {
+  switch (assignment.poolStatus) {
+    case 'pending':
+      return '待认领'
+    case 'claimed':
+      return '已领取'
+    case 'in_progress':
+      return '进行中'
+    case 'blocked':
+      return '等待依赖'
+    case 'review':
+      return '待验收'
+    case 'done':
+      return '已完成'
+    case 'stopped':
+      return '已停止'
+    case 'failed':
+      return '失败'
+    case 'canceled':
+      return '已取消'
+    default:
+      return BOT_GROUP_ASSIGNMENT_STATUS_LABELS[assignment.status]
+  }
+}
+
+export function workflowTaskPoolNotice(
+  task: BotGroupWorkflowPoolTask,
+  config: BotGroupWorkflowConfig,
+  leadName?: string
+): string {
+  if (config.mode === 'claim') {
+    return [
+      '〔本群任务池 · 已自动登记〕',
+      `任务：${task.title}`,
+      `taskId：${task.id} · revision：${task.revision} · 状态：待认领`,
+      '请先运行 orca bot tasks 查看任务池。愿意负责的成员运行：',
+      `orca bot task claim --task ${task.id} --revision ${task.revision}`,
+      '同一任务只能被一个成员原子认领；认领失败的成员不要重复执行，可协助其他已认领任务。',
+      '认领后开始执行：orca bot task update --task <taskId> --revision <最新revision> --status in_progress --progress 5',
+      '执行中回写进度：orca bot task update --task <taskId> --revision <最新revision> --status in_progress --progress <0-100>',
+      '提交验收：orca bot task update --task <taskId> --revision <最新revision> --status review --progress 95，并在群里汇报交付物与验证结果。',
+      '每次更新 revision 都会增加；下一次更新前先运行 orca bot tasks 读取最新 revision。',
+      '〔任务池指令结束〕'
+    ].join('\n')
+  }
+  return [
+    '〔本群任务池 · 主 Agent 统筹〕',
+    `统筹任务：${task.title}`,
+    `taskId：${task.id} · revision：${task.revision} · 负责人：${leadName ?? config.leadBotId ?? '主 Agent'}`,
+    `${leadName ?? '主 Agent'}，请先运行 orca bot tasks 查看此任务，然后自动把工作拆成可执行子任务并写入任务池：`,
+    `orca bot task create --parent ${task.id} --title "子任务标题" --description "说明与验收标准" --assignee "成员名或Bot ID"`,
+    '只为确实需要执行的工作创建子任务，避免重复和过细拆分；省略 --assignee 时子任务进入待认领，指定成员时自动成为已领取。',
+    '子任务负责人用 orca bot tasks 查看、用 orca bot task update 回写 in_progress / blocked / review 和 progress；只有主人最终验收 done。',
+    '统筹任务的进度由子任务按权重自动汇总，不能手动填写 --progress；主 Agent 只需跟踪子任务并在必要时更新统筹任务状态。',
+    `开始统筹：orca bot task update --task ${task.id} --revision <最新revision> --status in_progress`,
+    `所有子任务完成后提交验收：orca bot task update --task ${task.id} --revision <最新revision> --status review，然后汇总交付物；仍有子任务未完成时后端会拒绝。`,
+    '〔任务池指令结束〕'
+  ].join('\n')
+}
+
+export function reconcileBotGroupWorkflowTasks(
+  groupId: string,
+  tasks: readonly BotGroupWorkflowPoolTask[]
+): void {
+  const current = botGroupWorkflowState(groupId)
+  if (current.config.mode !== 'claim' && current.config.mode !== 'lead') return
+  const assignments = workflowAssignmentsFromPoolTasks(tasks)
+  if (JSON.stringify(assignments) === JSON.stringify(current.assignments)) return
+  states.set(groupId, { ...current, assignments })
+  emit()
+}
+
 /**
  * Prototype dispatch: annotate the room message so members know the requested collaboration convention,
  * and seed the right-side assignment cards. This is renderer-side routing guidance, not a durable
@@ -210,8 +372,18 @@ export function recordBotGroupWorkflowDispatch(
   groupId: string,
   config: BotGroupWorkflowConfig,
   memberIds: readonly string[],
-  text: string
+  text: string,
+  poolTask?: BotGroupWorkflowPoolTask | null
 ): void {
+  if (poolTask) {
+    states.set(groupId, {
+      groupId,
+      config,
+      assignments: workflowAssignmentsFromPoolTasks([poolTask])
+    })
+    emit()
+    return
+  }
   if (config.mode === 'discuss') return
   const title = shortBrief(text)
   if (!title) return
@@ -248,6 +420,8 @@ export function reconcileBotGroupWorkflow(
   let changed = false
   const assignments: Record<string, BotGroupWorkflowAssignment> = { ...current.assignments }
   for (const [botId, task] of Object.entries(assignments)) {
+    // Durable task status is authoritative; a session going idle does not finish its task.
+    if (task.poolTaskId) continue
     const working = workingByBot.get(botId)
     if (working === undefined) continue
     if (working && task.status === 'pending') {

@@ -1,18 +1,10 @@
 import React, { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { ListChecks } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import { botRefKey, callBotRpc, isSameBot } from '@/lib/bot-hosts'
-import { useBotGroups } from '@/lib/bot-group-list'
 import { useNow } from '@/lib/window-activity/use-now'
 import type { Bot } from '../../../../shared/bot-types'
 import { botGroupSessionIds, type BotGroup } from '../../../../shared/bots/bot-group'
-import {
-  botGroupItemInGroup,
-  botGroupItemSource,
-  botGroupNeedSource,
-  type BotGroupItemsScope
-} from '../../../../shared/bots/bot-group-items-scope'
 import { BOT_ITEM_GROUP_IDS, type BotItemFilter } from '../../../../shared/bots/bot-item-groups'
 import type { BotItem } from '../../../../shared/bots/bot-items'
 import { botNeedsYouCount } from '../../../../shared/bots/bot-now'
@@ -40,7 +32,6 @@ import { botItemWalkReturnRow } from '../../../../shared/bots/bot-item-walk'
 import { loadedBotItemWalkList, useBotItemWalk } from './items/use-bot-item-walk'
 import { useBotItemBackFocus } from './items/use-bot-item-back-focus'
 import { useBotGroupItems } from './use-bot-group-items'
-import type { BotNeedView } from './use-bot-now'
 import { useRightSidebarGutterResize } from '@/components/right-sidebar/layout/right-sidebar-gutter-resize'
 
 // Each group's open item's member for the app session, beside the walk's own memory of the item: a
@@ -60,7 +51,6 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
     }
   }, [walkKey, heldKey])
   const members = useBotGroupMembers(group, heldKey)
-  const [scope, setScopeState] = useState<BotGroupItemsScope>('group')
   const [botIds, setBotIds] = useState<readonly string[] | null>(null)
   const [needsYouOnly, setNeedsYouOnly] = useState(false)
   // Keyed on session IDs so new chat posts/previews do not recompute filters or lists.
@@ -85,36 +75,27 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
     setBotIds(next.botIds)
     setNeedsYouOnly(next.needsYou)
   }
-  const setScope = (next: BotGroupItemsScope): void => {
-    setReturnTo(null)
-    hold()
-    setScopeState(next)
-  }
   const clearFilters = (): void => {
-    setScope('group')
     setBotIds(null)
     setNeedsYouOnly(false)
   }
   const clock = useNow(60_000)
+  // A group room's Items are private to this room: members are read only for this room's seats.
   const memberChatIds = useMemo(
-    () =>
-      scope === 'group'
-        ? (bot: Bot) => (bot.hostId !== group.hostId ? null : groupChatIds)
-        : undefined,
-    [group.hostId, groupChatIds, scope]
+    () => (bot: Bot) => (bot.hostId !== group.hostId ? null : groupChatIds),
+    [group.hostId, groupChatIds]
   )
   const latest = useBotGroupItems(members, filter, clock, memberChatIds, botIds)
-  // Another scope or Needs you only reads each member again: the last list stays up until they land.
+  // Another member filter or Needs you only reads each member again: the last list stays up until it lands.
   const {
-    view: { merged, shownScope, shownFilter },
+    view: { merged, shownFilter },
     isHeld,
     hold
   } = useBotItemsHeldView(
-    { merged: latest, shownScope: scope, shownFilter: filter },
+    { merged: latest, shownFilter: filter },
     !latest.ready && !latest.failedRetry
   )
   const offline = merged.offline || latest.offline
-  const allGroups = useBotGroups(shownScope === 'all')
   const pictures = useBotGroupFacePictures()
   const facePictures = useMemo(() => shareGroupAvatarUploads(pictures), [pictures])
   useEffect(() => facePictures.retain(members), [facePictures, members])
@@ -143,7 +124,6 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
   const filteredBots = members.filter((bot) => filter.botIds?.includes(bot.id))
   const shownBots = members.filter((bot) => shownFilter.botIds?.includes(bot.id))
   const named = [
-    ...(scope === 'all' ? [t('bots.groups.items.filterEverywhere', 'Everywhere')] : []),
     ...(filteredBots.length > 0 ? [filteredBots.map((bot) => bot.name).join(', ')] : []),
     ...(filter.needsYou ? [t('bots.items.filter.needsYou', 'Needs you only')] : [])
   ].join(' · ')
@@ -237,32 +217,11 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
   const checkOwner = useGroupItemOwnerCheck(openUid, openBot, missing, setOpenOwner)
   const asking = merged.needs.length + merged.stoppedForSignIn.length > 0
   const rows = merged.shown.length > 0 || asking
-  const { botOf, needBot, needChatOf, itemOf } = merged
-  const { placeOf, placed, needPlaceOf } = useMemo(() => {
-    if (shownScope === 'group') {
-      return { placeOf: () => null, placed: null, needPlaceOf: null }
-    }
-    const groupIds = new Set(groupChatIds)
-    const labels = {
-      home: t('bots.items.homeChat', 'Home Chat'),
-      chatFallback: t('bots.items.chatFallback', 'Chat'),
-      botSettings: t('bots.groups.items.sourceBotSettings', 'Bot settings')
-    }
-    const onHost = (hostId?: string) =>
-      hostId ? allGroups.filter((e) => e.hostId === hostId) : allGroups
-    const outside = (item: BotItem) =>
-      botOf(item)?.hostId !== group.hostId || !botGroupItemInGroup(item, groupIds)
-    return {
-      placeOf: (item: BotItem) =>
-        outside(item) ? botGroupItemSource(item, onHost(botOf(item)?.hostId), labels) : null,
-      placed: outside,
-      needPlaceOf: (need: BotNeedView) => {
-        const b = needBot(need)
-        const ctx = { groupHostId: group.hostId, groupIds, hostGroups: onHost(b.hostId), labels }
-        return botGroupNeedSource(need, b, ctx, needChatOf(need), itemOf)
-      }
-    }
-  }, [shownScope, groupChatIds, group.hostId, allGroups, botOf, needBot, needChatOf, itemOf, t])
+  // This panel only shows the current room, so no item or ask needs an outside-source label.
+  const { placeOf, placed, needPlaceOf } = useMemo(
+    () => ({ placeOf: () => null, placed: null, needPlaceOf: null }),
+    []
+  )
   // Offline says so elsewhere; the line leads the folded sections rather than trailing them.
   const allClear =
     merged.ready &&
@@ -285,12 +244,12 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
     if (rows) {
       return null
     }
-    if (shownScope === 'all' || shownBots.length > 0 || shownFilter.needsYou) {
+    if (shownBots.length > 0 || shownFilter.needsYou) {
       return (
         <BotGroupItemsFilteredEmpty
           bots={shownBots}
           needsYou={shownFilter.needsYou}
-          groupName={shownScope === 'group' ? group.name : null}
+          groupName={group.name}
           onClear={clearFilters}
         />
       )
@@ -301,9 +260,6 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
         <b className="text-[13px] font-medium text-foreground">
           {t('bots.groups.items.emptyTitle', 'No items from this group yet')}
         </b>
-        <Button variant="outline" size="xs" onClick={() => setScope('all')}>
-          {t('bots.groups.items.showEverywhere', 'Show everywhere')}
-        </Button>
       </div>
     )
   }
@@ -352,7 +308,6 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
                       bot,
                       count: merged.openCounts.get(botRefKey(bot)) ?? 0
                     })),
-                    scope: { value: scope, groupName: group.name, onChange: setScope },
                     needsYouCount: botNeedsYouCount(
                       merged.needs.length,
                       merged.list.groups.needs_you.length
@@ -371,14 +326,7 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
               <BotItemsReadFailed stale onRetry={merged.failedRetry} />
             ) : null}
             <BotItemsList
-              allClear={
-                allClear
-                  ? renderBotGroupItemsAllClear(
-                      members,
-                      shownScope === 'group' ? group.name : undefined
-                    )
-                  : null
-              }
+              allClear={allClear ? renderBotGroupItemsAllClear(members, group.name) : null}
               bot={{
                 foldKey: walkKey,
                 botOf: merged.botOf,
@@ -403,10 +351,7 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
                 stoppedForSignIn: merged.stoppedForSignIn,
                 itemOf: merged.itemOf,
                 placeOf: needPlaceOf,
-                stoppedPlace:
-                  shownScope === 'all'
-                    ? t('bots.groups.items.sourceBotSettings', 'Bot settings')
-                    : null
+                stoppedPlace: null
               }}
               offline={offline}
               focusFallback={scroll}

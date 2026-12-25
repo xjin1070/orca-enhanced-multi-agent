@@ -3,29 +3,46 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BotGroup } from '../../../../shared/bots/bot-group'
 import { BotGroupTaskPool } from './BotGroupTaskPool'
+import {
+  clearBotGroupLeadCompletion,
+  publishBotGroupLeadCompletion
+} from './bot-group-lead-completion'
 
+const pool = vi.hoisted(() => ({
+  snapshot: {
+    groupId: 'g1',
+    announcement: null,
+    reads: [],
+    tasks: [] as unknown[],
+    templates: [],
+    cards: [],
+    cardDeliveries: [],
+    totalProgress: 0,
+    updatedAt: 0
+  },
+  createTask: vi.fn(async () => ({})),
+  updateTask: vi.fn(async () => ({})),
+  stopTask: vi.fn(async () => ({})),
+  deleteTask: vi.fn(async () => ({}))
+}))
 vi.mock('./bot-group-collaboration-store', () => ({
-  useBotGroupCollaboration: () => ({
-    snapshot: {
-      groupId: 'g1',
-      announcement: null,
-      reads: [],
-      tasks: [],
-      cards: [],
-      cardDeliveries: [],
-      totalProgress: 0,
-      updatedAt: 0
-    },
-    error: undefined
-  }),
+  useBotGroupCollaboration: () => ({ snapshot: pool.snapshot, error: undefined }),
   refreshBotGroupCollaboration: vi.fn(),
-  collaborationActions: { createTask: vi.fn(), updateTask: vi.fn(), stopTask: vi.fn() }
+  collaborationActions: {
+    createTask: pool.createTask,
+    updateTask: pool.updateTask,
+    stopTask: pool.stopTask,
+    deleteTask: pool.deleteTask
+  }
 }))
 
 const group = { id: 'g1', members: [] } as unknown as BotGroup
 afterEach(() => {
   cleanup()
   window.localStorage.clear()
+  pool.snapshot.tasks = []
+  clearBotGroupLeadCompletion('g1')
+  vi.clearAllMocks()
 })
 
 describe('BotGroupTaskPool docked panel', () => {
@@ -141,5 +158,64 @@ describe('BotGroupTaskPool docked panel', () => {
     expect(panel.className).toContain('fixed')
     await waitFor(() => expect(sidebar.firstElementChild).toBeNull())
     sidebar.remove()
+  })
+
+  it('uses themed dropdowns and deletes a task only after explicit confirmation', () => {
+    pool.snapshot.tasks = [
+      {
+        id: 'task-old',
+        groupId: 'g1',
+        revision: 5,
+        title: '待清理的旧任务',
+        description: '旧需求',
+        status: 'pending',
+        assigneeBotId: null,
+        progress: 100,
+        progressMode: 'rollup',
+        weight: 1,
+        priority: 'normal',
+        parentTaskId: null,
+        createdAt: 100,
+        updatedAt: 200
+      }
+    ]
+    const members = [
+      { id: 'ds', hostId: 'local', name: 'DS' },
+      { id: 'qwen', hostId: 'local', name: 'Qwen' }
+    ] as unknown as Parameters<typeof BotGroupTaskPool>[0]['members']
+    render(<BotGroupTaskPool group={group} members={members} />)
+    fireEvent.click(screen.getByRole('button', { name: /任务池/ }))
+    const panel = screen.getByRole('dialog', { name: '本群任务池' })
+    expect(panel.querySelectorAll('select')).toHaveLength(0)
+    expect(panel.querySelectorAll('[data-slot="select-trigger"]')).toHaveLength(2)
+    expect(panel.querySelector('input[type="range"]')).toBeNull()
+    expect(panel.querySelector('[data-task-progress-mode="rollup"]')?.textContent).toContain(
+      '自动汇总'
+    )
+    expect(panel.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('100')
+    const remove = screen.getByRole('button', { name: '删除任务' })
+    fireEvent.click(remove)
+    expect(pool.deleteTask).not.toHaveBeenCalled()
+    const confirm = screen.getByRole('button', { name: '确认删除任务' })
+    fireEvent.click(confirm)
+    expect(pool.deleteTask).toHaveBeenCalledWith(group, 'task-old', 5)
+  })
+
+  it('glows the task pool trigger and entire panel for a fresh lead completion until acknowledged', () => {
+    publishBotGroupLeadCompletion('g1', { operationId: 'lead-final', botName: 'DS' })
+    render(<BotGroupTaskPool group={group} members={[]} />)
+    const trigger = screen.getByRole('button', { name: /主 Agent 任务已完成/ })
+    expect(trigger.getAttribute('data-bot-task-pool-complete')).toBe('true')
+    expect(trigger.textContent).toContain('主 Agent 已完成')
+    expect(trigger.className).toContain('border-amber-400/80')
+    fireEvent.click(trigger)
+    const panel = screen.getByRole('dialog', { name: '本群任务池' })
+    expect(panel.getAttribute('data-task-pool-completed')).toBe('true')
+    expect(panel.className).toContain('ring-amber-400/45')
+    expect(panel.textContent).toContain('主 Agent 已完成')
+    fireEvent.pointerDown(panel)
+    expect(trigger.getAttribute('data-bot-task-pool-complete')).toBe('false')
+    expect(panel.getAttribute('data-task-pool-completed')).toBe('false')
+    expect(panel.querySelector('[data-task-pool-complete-badge]')).toBeNull()
   })
 })

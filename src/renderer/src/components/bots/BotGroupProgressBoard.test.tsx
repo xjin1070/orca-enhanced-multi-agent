@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../../shared/bot-types'
 import type { MemberRead } from './use-bot-group-items'
 import { BotGroupProgressBoard } from './BotGroupProgressBoard'
@@ -19,6 +19,34 @@ afterEach(() => {
   cleanup()
   window.localStorage.clear()
   resetBotGroupMemberSessionStoreForTests()
+  collaborationMock.tasks = []
+})
+
+const mocks = vi.hoisted(() => ({
+  openBotSettings: vi.fn(),
+  updateBot: vi.fn(async () => undefined)
+}))
+vi.mock('./bot-settings-open', () => ({ openBotSettings: mocks.openBotSettings }))
+vi.mock('@/lib/bot-catalog', () => ({ updateBot: mocks.updateBot }))
+const collaborationMock = vi.hoisted(() => ({ tasks: [] as unknown[] }))
+vi.mock('./bot-group-collaboration-store', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./bot-group-collaboration-store')>()
+  const snapshot = {
+    groupId: 'g',
+    announcement: null,
+    reads: [],
+    tasks: [],
+    templates: [],
+    cards: [],
+    cardDeliveries: [],
+    totalProgress: 0,
+    updatedAt: 0
+  }
+  return {
+    ...actual,
+    useBotGroupCollaboration: () => ({ snapshot, error: undefined }),
+    useBotGroupCollaborationSnapshot: () => ({ tasks: collaborationMock.tasks })
+  }
 })
 
 const alice = { id: 'a', hostId: 'local', name: 'Alice' } as Bot
@@ -103,6 +131,18 @@ describe('BotGroupProgressBoard', () => {
         .querySelector('[data-bot-progress-key="local:a"]')
         ?.getAttribute('data-bot-progress')
     ).toBe('working')
+    const aliceCard = container.querySelector('[data-bot-progress-key="local:a"]')!
+    const bobCard = container.querySelector('[data-bot-progress-key="local:b"]')!
+    const aliceDot = aliceCard.querySelector('[data-bot-progress-dot]')!
+    const bobDot = bobCard.querySelector('[data-bot-progress-dot]')!
+    expect(aliceDot.className).toContain('bg-emerald-500')
+    expect(aliceDot.getAttribute('data-bot-progress-dot-status')).toBe('working')
+    expect(aliceCard.querySelector('[data-bot-running-icon]')?.getAttribute('aria-label')).toBe(
+      '运行中'
+    )
+    expect(aliceCard.querySelector('[data-bot-running-icon] .animate-spin')).toBeTruthy()
+    expect(bobDot.className).toContain('bg-rose-500')
+    expect(bobCard.querySelector('[data-bot-running-icon]')).toBeNull()
     expect(screen.getByText(/#7 Build final PDF/)).toBeTruthy()
     expect(screen.getByText(/#6 Export chapter six/)).toBeTruthy()
     expect(screen.getByText('暂无任务项')).toBeTruthy()
@@ -331,5 +371,140 @@ describe('bot progress view preference storage', () => {
     expect(readBotProgressViewModes()).toEqual({ a: 'collapsed' })
     window.localStorage.setItem('agftk.qkznjcooxw.tkzqrvk-aqx-v2', '{broken')
     expect(readBotProgressViewModes()).toEqual({})
+  })
+
+  it('opens Bot settings from a right-click on an Agent collaboration card', async () => {
+    const group = {
+      members: [{ botId: 'a', sessionId: 'session-a' }]
+    } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
+    const { container } = render(
+      <BotGroupProgressBoard members={[alice]} reads={[read(alice, {})]} group={group} />
+    )
+    const card = container.querySelector('[data-bot-progress-key="local:a"]')!
+    fireEvent.contextMenu(card)
+    const settings = await screen.findByRole('menuitem', { name: /Bot 设置|Bot settings/ })
+    fireEvent.click(settings)
+    await waitFor(() => expect(mocks.openBotSettings).toHaveBeenCalledWith('a'))
+  })
+
+  it('uses live session activity to show a green running dot and real in-progress counts without tracked Items', () => {
+    publishBotGroupMemberSession({
+      sessionId: 'session-live',
+      agent: 'dsh',
+      status: 'ready',
+      isWorking: true,
+      busy: true,
+      canStop: true,
+      context: null,
+      compactions: 0,
+      latestCompaction: null,
+      canReset: false
+    })
+    const group = {
+      members: [{ botId: 'a', sessionId: 'session-live' }]
+    } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
+    const { container } = render(
+      <BotGroupProgressBoard members={[alice]} reads={[read(alice, {})]} group={group} />
+    )
+    const card = container.querySelector('[data-bot-progress-key="local:a"]')!
+    expect(card.getAttribute('data-bot-progress')).toBe('working')
+    expect(card.querySelector('[data-bot-progress-dot]')?.className).toContain('bg-emerald-500')
+    expect(card.querySelector('[data-bot-running-icon]')).toBeTruthy()
+    expect(card.textContent).toContain('进行中 1')
+    expect(card.textContent).toContain('已完成 0')
+    expect(card.textContent).toContain('未完成 1')
+    expect(screen.getByText('1 个工作中')).toBeTruthy()
+  })
+
+  it('projects assigned durable task pool work into per-Bot in-progress, completed and unfinished counts', () => {
+    collaborationMock.tasks = [
+      {
+        id: 'task-working',
+        groupId: 'g',
+        revision: 2,
+        title: '实现模块 A',
+        description: '',
+        status: 'in_progress',
+        assigneeBotId: 'a',
+        progress: 40,
+        weight: 1,
+        priority: 'normal',
+        parentTaskId: null,
+        createdAt: 100,
+        updatedAt: 200
+      },
+      {
+        id: 'task-done',
+        groupId: 'g',
+        revision: 3,
+        title: '整理接口文档',
+        description: '',
+        status: 'done',
+        assigneeBotId: 'a',
+        progress: 100,
+        weight: 1,
+        priority: 'normal',
+        parentTaskId: null,
+        createdAt: 100,
+        updatedAt: 300,
+        completedAt: 300
+      },
+      {
+        id: 'task-review',
+        groupId: 'g',
+        revision: 2,
+        title: '提交验收样例',
+        description: '',
+        status: 'review',
+        assigneeBotId: 'a',
+        progress: 95,
+        weight: 1,
+        priority: 'normal',
+        parentTaskId: 'task-working',
+        createdAt: 100,
+        updatedAt: 250
+      },
+      {
+        id: 'task-pending',
+        groupId: 'g',
+        revision: 1,
+        title: '等待认领',
+        description: '',
+        status: 'pending',
+        assigneeBotId: 'b',
+        progress: 0,
+        weight: 1,
+        priority: 'normal',
+        parentTaskId: null,
+        createdAt: 100,
+        updatedAt: 150
+      }
+    ]
+    const group = {
+      members: [
+        { botId: 'a', sessionId: 'session-a' },
+        { botId: 'b', sessionId: 'session-b' }
+      ]
+    } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
+    const { container } = render(
+      <BotGroupProgressBoard
+        members={[alice, bob]}
+        reads={[read(alice, {}), read(bob, {})]}
+        group={group}
+      />
+    )
+    const aliceCard = container.querySelector('[data-bot-progress-key="local:a"]')!
+    // Durable work still open, but this Agent's live session is idle: counts stay, spinner must not run.
+    expect(aliceCard.getAttribute('data-bot-progress')).toBe('needs-you')
+    expect(aliceCard.querySelector('[data-bot-running-icon]')).toBeNull()
+    expect(aliceCard.textContent).toContain('进行中 1')
+    expect(aliceCard.textContent).toContain('已完成 1')
+    expect(aliceCard.textContent).toContain('未完成 2')
+    expect(aliceCard.textContent).toContain('实现模块 A')
+    expect(aliceCard.textContent).toContain('最近完成')
+    const bobCard = container.querySelector('[data-bot-progress-key="local:b"]')!
+    expect(bobCard.textContent).toContain('进行中 0')
+    expect(bobCard.textContent).toContain('已完成 0')
+    expect(bobCard.textContent).toContain('未完成 1')
   })
 })

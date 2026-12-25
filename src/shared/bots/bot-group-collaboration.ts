@@ -20,6 +20,8 @@ export type BotGroupTask = {
   status: BotGroupTaskStatus
   assigneeBotId: string | null
   progress: number
+  /** Rollup parents derive progress from their weighted children and reject manual progress edits. */
+  progressMode?: 'manual' | 'rollup'
   weight: number
   priority: 'low' | 'normal' | 'high'
   parentTaskId: string | null
@@ -76,11 +78,24 @@ export type BotPublicCard = {
   updatedAt: number
 }
 export type BotPublicCardDelivery = { botId: string; cardsHash: string; deliveredAt: number }
+/** Owner-authored reusable prompt visible read-only to every member of one group. */
+export type BotGroupPromptTemplate = {
+  id: string
+  groupId: string
+  revision: number
+  title: string
+  content: string
+  tags: string[]
+  pinned: boolean
+  createdAt: number
+  updatedAt: number
+}
 export type BotGroupCollaborationSnapshot = {
   groupId: string
   announcement: BotGroupAnnouncement | null
   reads: BotGroupAnnouncementRead[]
   tasks: BotGroupTask[]
+  templates: BotGroupPromptTemplate[]
   cards: BotPublicCard[]
   cardDeliveries: BotPublicCardDelivery[]
   totalProgress: number
@@ -145,6 +160,7 @@ export const BotGroupTaskCreate = lazyZodSchema(() =>
     description: z.string().max(10000).optional(),
     assigneeBotId: z.string().min(1).nullable().optional(),
     parentTaskId: z.string().min(1).nullable().optional(),
+    progressMode: z.enum(['manual', 'rollup']).optional(),
     weight: z.number().min(0.1).max(100).optional(),
     priority: z.enum(['low', 'normal', 'high']).optional()
   })
@@ -155,6 +171,19 @@ export const BotGroupTaskUpdate = lazyZodSchema(() =>
 export const BotGroupBotTaskList = lazyZodSchema(() =>
   z.object({ callerSessionId: z.string().min(1).optional(), botId: z.string().min(1).optional() })
 )
+/** Lead/assignee-authenticated subtask creation under a task assigned to the calling Bot. */
+export const BotGroupBotTaskCreate = lazyZodSchema(() =>
+  z.object({
+    callerSessionId: z.string().min(1).optional(),
+    botId: z.string().min(1).optional(),
+    parentTaskId: z.string().min(1),
+    title: z.string().min(1).max(200),
+    description: z.string().max(10000).optional(),
+    assigneeBotId: z.string().min(1).nullable().optional(),
+    weight: z.number().min(0.1).max(100).optional(),
+    priority: z.enum(['low', 'normal', 'high']).optional()
+  })
+)
 export const BotGroupBotTaskClaim = lazyZodSchema(() =>
   z.object({
     callerSessionId: z.string().min(1).optional(),
@@ -164,6 +193,9 @@ export const BotGroupBotTaskClaim = lazyZodSchema(() =>
 )
 export const BotGroupBotTaskUpdate = lazyZodSchema(() =>
   BotGroupBotTaskClaim.extend({ patch: TaskPatch })
+)
+export const BotGroupTaskDelete = lazyZodSchema(() =>
+  TaskId.extend({ expectedRevision: z.number().int().positive() })
 )
 export const BotGroupTaskStop = lazyZodSchema(() =>
   TaskId.extend({ expectedRevision: z.number().int().positive() })
@@ -185,6 +217,31 @@ export const BotGroupCardsMarkDelivered = lazyZodSchema(() =>
     cardsHash: z.string().min(1).max(128)
   })
 )
+const PromptTemplateFields = {
+  title: z.string().trim().min(1).max(60),
+  content: z.string().trim().min(1).max(8000),
+  tags: z.array(z.string().trim().min(1).max(16)).max(5),
+  pinned: z.boolean()
+}
+/** Owner-only upsert. New templates omit templateId/expectedRevision; edits must carry both. */
+export const BotGroupPromptTemplateSave = lazyZodSchema(() =>
+  GroupId.extend({
+    templateId: z.string().min(1).max(100).optional(),
+    expectedRevision: z.number().int().positive().optional(),
+    ...PromptTemplateFields
+  })
+)
+export const BotGroupPromptTemplateDelete = lazyZodSchema(() =>
+  GroupId.extend({
+    templateId: z.string().min(1).max(100),
+    expectedRevision: z.number().int().positive()
+  })
+)
+/** Bot-authenticated, read-only listing scoped to the calling member's own group. */
+export const BotGroupBotTemplateList = lazyZodSchema(() =>
+  z.object({ callerSessionId: z.string().min(1).optional(), botId: z.string().min(1).optional() })
+)
+
 export const BotGroupBotAnnouncementAck = lazyZodSchema(() =>
   z.object({ callerSessionId: z.string().min(1).optional(), version: z.number().int().positive() })
 )

@@ -11,6 +11,7 @@ const EMPTY: BotGroupCollaborationSnapshot = {
   announcement: null,
   reads: [],
   tasks: [],
+  templates: [],
   cards: [],
   cardDeliveries: [],
   totalProgress: 0,
@@ -118,6 +119,8 @@ export const collaborationActions = {
   ) => mutate(group, 'bots.groups.tasks.update', { taskId, expectedRevision, patch }),
   stopTask: (group: BotGroup, taskId: string, expectedRevision: number) =>
     mutate(group, 'bots.groups.tasks.stop', { taskId, expectedRevision }),
+  deleteTask: (group: BotGroup, taskId: string, expectedRevision: number) =>
+    mutate(group, 'bots.groups.tasks.delete', { taskId, expectedRevision }),
   publishAnnouncement: (
     group: BotGroup,
     input: {
@@ -127,6 +130,19 @@ export const collaborationActions = {
       attachments: { name: string; mime: string; bytes: number; dataBase64: string }[]
     }
   ) => mutate(group, 'bots.groups.announcement.publish', input),
+  savePromptTemplate: (
+    group: BotGroup,
+    input: {
+      templateId?: string
+      expectedRevision?: number
+      title: string
+      content: string
+      tags: string[]
+      pinned: boolean
+    }
+  ) => mutate(group, 'bots.groups.templates.save', input),
+  deletePromptTemplate: (group: BotGroup, templateId: string, expectedRevision: number) =>
+    mutate(group, 'bots.groups.templates.delete', { templateId, expectedRevision }),
   savePublicCard: async (
     group: BotGroup,
     input: {
@@ -164,6 +180,18 @@ export const collaborationActions = {
       setError(group.id, error)
     }
   }
+}
+
+/** Subscribe to an already-watched group's durable snapshot without starting another watcher. */
+export function useBotGroupCollaborationSnapshot(groupId: string): BotGroupCollaborationSnapshot {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => states.get(groupId) ?? EMPTY,
+    () => EMPTY
+  )
 }
 
 export function useBotGroupCollaboration(group: BotGroup | undefined): {

@@ -1,4 +1,8 @@
 import type { BotItemStatus } from '../../../../shared/bots/bot-items'
+import type {
+  BotGroupTask,
+  BotGroupTaskStatus
+} from '../../../../shared/bots/bot-group-collaboration'
 
 export type BotProgressStatus = 'working' | 'needs-you' | 'waiting' | 'idle' | 'offline' | 'loading'
 
@@ -7,6 +11,8 @@ export type BotGroupProgressSource = {
   name: string
   /** Live sessions the Bot's own activity model counts as working right now. */
   working: number
+  /** Provider session is actively executing a turn even if it has no tracked Items. */
+  liveWorking?: boolean
   /** Live asks waiting on the owner. */
   needsYou: number
   offline: boolean
@@ -40,6 +46,32 @@ export type BotProgressCard = {
   canceled: number
   currentTask: BotProgressTask | null
   completedTask: (BotProgressTask & { completedAt: number | null }) | null
+}
+
+/** Durable group task status projected into the Bot Items vocabulary used by this compact board. */
+export function botGroupTaskItemStatus(status: BotGroupTaskStatus): BotItemStatus {
+  if (status === 'pending') return 'planned'
+  if (status === 'in_progress') return 'working'
+  if (status === 'claimed') return 'planned'
+  if (status === 'blocked') return 'waiting'
+  if (status === 'review') return 'needs_you'
+  if (status === 'done') return 'done'
+  return 'canceled'
+}
+
+/** Assigned durable tasks become the authoritative tracked work for that Bot on the collaboration board. */
+export function botGroupTaskItems(
+  tasks: readonly BotGroupTask[]
+): BotGroupProgressSource['items'][number][] {
+  return tasks.map((task, index) => ({
+    uid: task.id,
+    number: index + 1,
+    title: task.title,
+    status: botGroupTaskItemStatus(task.status),
+    lastActivityAt: task.updatedAt,
+    closedAt: task.completedAt ?? null,
+    updatedAt: task.updatedAt
+  }))
 }
 
 const STATUS_ORDER: Record<BotProgressStatus, number> = {
@@ -88,18 +120,24 @@ export function summarizeBotGroupProgress(
   const cards = sources.map((source): BotProgressCard => {
     const counts =
       source.counts && Object.keys(source.counts).length > 0 ? source.counts : tally(source.items)
-    const inProgress = counts.working ?? 0
+    const liveWorking = source.liveWorking === true
+    const trackedInProgress = counts.working ?? 0
+    const inProgress = Math.max(trackedInProgress, liveWorking ? 1 : 0)
     const completed = counts.done ?? 0
     const planned = counts.planned ?? 0
     const waiting = counts.waiting ?? 0
     const needsYouTasks = counts.needs_you ?? 0
     const canceled = counts.canceled ?? 0
-    const unfinished = OPEN_STATUSES.reduce((sum, status) => sum + (counts[status] ?? 0), 0)
+    const trackedUnfinished = OPEN_STATUSES.reduce((sum, status) => sum + (counts[status] ?? 0), 0)
+    const unfinished = Math.max(trackedUnfinished, liveWorking ? 1 : 0)
     const status: BotProgressStatus = source.offline
       ? 'offline'
-      : source.state === 'loading' && source.items.length === 0 && source.working === 0
+      : source.state === 'loading' &&
+          source.items.length === 0 &&
+          !liveWorking &&
+          source.working === 0
         ? 'loading'
-        : source.working > 0 || inProgress > 0
+        : source.working > 0 || liveWorking
           ? 'working'
           : source.needsYou > 0 || needsYouTasks > 0
             ? 'needs-you'
@@ -138,7 +176,7 @@ export function summarizeBotGroupProgress(
       key: source.key,
       name: source.name,
       status,
-      workingSessions: source.working,
+      workingSessions: Math.max(source.working, liveWorking ? 1 : 0),
       needsYou: Math.max(source.needsYou, needsYouTasks),
       inProgress,
       completed,

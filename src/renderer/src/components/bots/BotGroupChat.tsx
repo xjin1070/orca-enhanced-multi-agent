@@ -36,14 +36,29 @@ import { useNativeChatSurface } from '../native-chat/use-native-chat-surface'
 import { BotGroupChatHeader } from './BotGroupChatHeader'
 import { BotGroupOnboardingTour } from './BotGroupOnboardingTour'
 import { BotGroupWorkflowActionBar } from './BotGroupWorkflowActionBar'
-import { reconcileBotGroupWorkflow } from './bot-group-workflow'
+import { useBotGroupWorkflow } from './bot-group-workflow'
+import { BotGroupLeadSummaryDock } from './BotGroupLeadSummaryDock'
+import { BotGroupConversationWidthHandles } from './BotGroupConversationWidthHandles'
+import { useBotGroupConversationWidth } from './bot-group-conversation-width'
+import { latestBotGroupLeadSummary } from './bot-group-lead-summary'
+import { groupBotFilePool } from './bot-group-file-pool'
+import {
+  acknowledgeBotGroupLeadCompletion,
+  clearBotGroupLeadCompletion,
+  publishBotGroupLeadCompletion,
+  useBotGroupLeadCompletion
+} from './bot-group-lead-completion'
+import { reconcileBotGroupWorkflow, reconcileBotGroupWorkflowTasks } from './bot-group-workflow'
 import { filterBotGroupOutputs } from './bot-group-output-filter'
 import { NativeChatSurface, NativeChatSurfaceFindBar } from '../native-chat/NativeChatSurface'
+import { NativeChatLinkProviders } from '../native-chat/links/actions/NativeChatLinkProviders'
 import { useBotGroupLinkContextFor, type BotGroupRoomLinks } from './use-bot-group-room-links'
 import { MessageRow } from '../native-chat/messages/rows/NativeChatMessageRow'
 import { BotGroupSessionReader, useBotGroupSessions } from './BotGroupSessionReader'
 import { useBotGroupReaders } from './use-bot-group-readers'
-import { BotGroupMessageList } from './BotGroupMessageList'
+import { BotGroupMessageList, type BotGroupMessageListHandle } from './BotGroupMessageList'
+import { BotGroupTaskNavigator } from './BotGroupTaskNavigator'
+import { botGroupTaskAnchors } from './bot-group-task-anchors'
 import { botErrorText } from './bot-presentation'
 import { BotGroupTranscriptRows, useBotGroupTranscriptRows } from './bot-group-transcript-rows'
 import { nativeChatFindQuery } from '../native-chat/viewport/find/native-chat-find-query'
@@ -56,6 +71,8 @@ import {
 } from '../native-chat/drafts/native-chat-draft-views'
 import { nativeChatUploadDeliveryNotice } from '../native-chat/session/structured/delivery/structured-agent-session-delivery-notices'
 import type { NativeChatComposerHandle } from '../native-chat/composer/native-chat-composer-types'
+import { collaborationActions, useBotGroupCollaboration } from './bot-group-collaboration-store'
+import { GroupPromptTemplatesContext } from '../prompt-shelf/group-prompt-templates'
 
 const GroupComposer = memo(NativeChatComposer)
 const EMPTY_MESSAGES: BotGroupMessage[] = []
@@ -91,6 +108,7 @@ export function BotGroupChat({
   const bots = useBots()
 
   const { notices, setError } = useBotGroupRoomNotices(placeGroup)
+  const [conversationWidth, setConversationWidth] = useBotGroupConversationWidth()
   const { sessions, report } = useBotGroupSessions()
   const { data, apply, loadEarlier } = useBotGroupTranscript(
     place?.group,
@@ -99,6 +117,7 @@ export function BotGroupChat({
     setError
   )
   const group = data?.group ?? found
+  const { snapshot: collaboration } = useBotGroupCollaboration(group)
   const fileContexts = useBotGroupFileContexts(bots, group, tabId)
   const roomContext = (group && fileContexts.get(group.id)) ?? null
   useBotGroupRoomRead(group?.folderWorkspaceId, isVisible)
@@ -123,6 +142,10 @@ export function BotGroupChat({
     group?.members.some((member) => sessions.get(member.sessionId)?.isWorking) ?? false
   useEffect(() => {
     if (!group) return
+    reconcileBotGroupWorkflowTasks(group.id, collaboration.tasks)
+  }, [group, collaboration.tasks])
+  useEffect(() => {
+    if (!group) return
     reconcileBotGroupWorkflow(
       group.id,
       new Map(
@@ -133,6 +156,23 @@ export function BotGroupChat({
       )
     )
   }, [group, sessions])
+  const groupPromptTemplates = useMemo(
+    () =>
+      group
+        ? {
+            groupId: group.id,
+            templates: collaboration.templates ?? [],
+            canEdit: true,
+            save: async (input: Parameters<typeof collaborationActions.savePromptTemplate>[1]) =>
+              Boolean(await collaborationActions.savePromptTemplate(group, input)),
+            remove: async (templateId: string, expectedRevision: number) =>
+              Boolean(
+                await collaborationActions.deletePromptTemplate(group, templateId, expectedRevision)
+              )
+          }
+        : null,
+    [group, collaboration.templates]
+  )
   const [rows] = useState(() => new BotGroupTranscriptRows())
   const [outputFilterBotId, setOutputFilterBotId] = useState<string | null>(null)
   useEffect(() => {
@@ -150,6 +190,76 @@ export function BotGroupChat({
   const visibleMessages = useMemo(
     () => filterBotGroupOutputs(messages, outputFilterBotId),
     [messages, outputFilterBotId]
+  )
+  const taskAnchors = useMemo(
+    () => botGroupTaskAnchors(visibleMessages, sessions),
+    [visibleMessages, sessions]
+  )
+  const taskListRef = useRef<BotGroupMessageListHandle>(null)
+  const navigateTask = useCallback((operationId: string): boolean => {
+    return taskListRef.current?.scrollToTurn(operationId) ?? false
+  }, [])
+  const workflow = useBotGroupWorkflow(group?.id)
+  const agentsActive =
+    group?.members.some((member) => {
+      const session = sessions.get(member.sessionId)
+      return session?.isWorking === true
+    }) ?? false
+  const leadSummary = useMemo(
+    () =>
+      workflow?.config.mode === 'lead' && !agentsActive
+        ? latestBotGroupLeadSummary(messages, workflow.config.leadBotId)
+        : undefined,
+    [agentsActive, messages, workflow?.config.leadBotId, workflow?.config.mode]
+  )
+  const leadCompletion = useBotGroupLeadCompletion(group?.id)
+  const leadRoundActiveRef = useRef(false)
+  useEffect(() => {
+    if (!group) return
+    if (workflow?.config.mode !== 'lead') {
+      leadRoundActiveRef.current = false
+      clearBotGroupLeadCompletion(group.id)
+      return
+    }
+    if (agentsActive) {
+      leadRoundActiveRef.current = true
+      clearBotGroupLeadCompletion(group.id)
+      return
+    }
+    if (!leadSummary) {
+      clearBotGroupLeadCompletion(group.id)
+      return
+    }
+    if (leadRoundActiveRef.current) {
+      leadRoundActiveRef.current = false
+      publishBotGroupLeadCompletion(group.id, {
+        operationId: leadSummary.operationId,
+        botName: leadSummary.botName
+      })
+    }
+  }, [agentsActive, group, leadSummary, workflow?.config.mode])
+  const groupFiles = useMemo(() => groupBotFilePool(messages, sessions), [messages, sessions])
+  const referenceGroupFile = useCallback((path: string): boolean => {
+    const ok = composerRef.current?.insertFileReferences?.([path]) ?? false
+    if (ok) {
+      toast.success(`已引用 ${path.split(/[\\/]/).pop() ?? path}`)
+    } else {
+      toast.error('无法引用文件：输入框当前不可用')
+    }
+    return ok
+  }, [])
+  const locateLeadSummary = useCallback(
+    (operationId: string): void => {
+      if (outputFilterBotId !== null && outputFilterBotId !== workflow?.config.leadBotId) {
+        setOutputFilterBotId(null)
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => taskListRef.current?.scrollToTurn(operationId))
+        })
+        return
+      }
+      taskListRef.current?.scrollToTurn(operationId)
+    },
+    [outputFilterBotId, workflow?.config.leadBotId]
   )
   const outputFilterActive = outputFilterBotId !== null
   const ownerRows = useMemo(
@@ -276,7 +386,17 @@ export function BotGroupChat({
     pendingPost && !outputFilterActive && !ownerRows.has(pendingPost.id) ? pendingPost : null
   return (
     <NativeChatPaneFileDropSurface className="relative flex h-full min-h-0 min-w-0 w-full">
-      <NativeChatSurface surface={surface} working={working} data-bot-group={group?.id}>
+      <NativeChatSurface
+        surface={surface}
+        working={working}
+        data-bot-group={group?.id}
+        className="relative"
+        appearanceOverrides={{ '--chat-content-max-width': `${conversationWidth}px` }}
+      >
+        <BotGroupConversationWidthHandles
+          width={conversationWidth}
+          onChange={setConversationWidth}
+        />
         {group
           ? readers.map((turn) => (
               <BotGroupSessionReader
@@ -296,6 +416,9 @@ export function BotGroupChat({
             title={roomName}
             selectedBotId={outputFilterBotId}
             onSelectBot={setOutputFilterBotId}
+            files={groupFiles}
+            fileContexts={fileContexts}
+            onReferenceFile={referenceGroupFile}
           />
         ) : null}
         <NativeChatDockTranscript>
@@ -371,6 +494,8 @@ export function BotGroupChat({
                       onReply={reply}
                       scrollMessageToTop={scrollMessageToTop}
                       unaskedOwnerIds={unaskedOwnerIds}
+                      navigationRef={taskListRef}
+                      onReferenceFile={referenceGroupFile}
                     />
                   )}
                   {data && pendingRow ? (
@@ -396,6 +521,18 @@ export function BotGroupChat({
           </NativeChatMentionNamesContext.Provider>
         </NativeChatDockTranscript>
         <NativeChatDock active={isVisible}>
+          {group && leadSummary ? (
+            <NativeChatLinkProviders
+              links={{ onLinkClick: roomLinks.onLinkClick, openFile: surface.openFile }}
+            >
+              <BotGroupLeadSummaryDock
+                summary={leadSummary}
+                onLocate={locateLeadSummary}
+                completed={leadCompletion?.operationId === leadSummary.operationId}
+                onAcknowledge={() => acknowledgeBotGroupLeadCompletion(group.id)}
+              />
+            </NativeChatLinkProviders>
+          ) : null}
           {group ? (
             <BotGroupApprovalDock
               group={group}
@@ -412,26 +549,29 @@ export function BotGroupChat({
               group={group}
               members={localBots ?? []}
               onSubmit={() => composerRef.current?.submit?.()}
+              navigation={<BotGroupTaskNavigator anchors={taskAnchors} onNavigate={navigateTask} />}
             />
           ) : null}
-          <GroupComposer
-            ref={composerRef}
-            terminalTabId={tabId}
-            paneKey={roomScope}
-            draftScopeKey={roomScope}
-            targetPtyId={null}
-            agent={
-              chosen?.agent ??
-              readers.find((reader) => reader.sessionId === chosenId)?.agent ??
-              'claude'
-            }
-            structuredTransport={transport}
-            room={room}
-            isWorking={working}
-            canSend={Boolean(group)}
-            onStop={stopAll}
-            notices={notices}
-          />
+          <GroupPromptTemplatesContext.Provider value={groupPromptTemplates}>
+            <GroupComposer
+              ref={composerRef}
+              terminalTabId={tabId}
+              paneKey={roomScope}
+              draftScopeKey={roomScope}
+              targetPtyId={null}
+              agent={
+                chosen?.agent ??
+                readers.find((reader) => reader.sessionId === chosenId)?.agent ??
+                'claude'
+              }
+              structuredTransport={transport}
+              room={room}
+              isWorking={working}
+              canSend={Boolean(group)}
+              onStop={stopAll}
+              notices={notices}
+            />
+          </GroupPromptTemplatesContext.Provider>
         </NativeChatDock>
       </NativeChatSurface>
     </NativeChatPaneFileDropSurface>

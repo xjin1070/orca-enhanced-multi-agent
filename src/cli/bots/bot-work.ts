@@ -83,6 +83,8 @@ export const BOT_WORK_HANDLERS: Record<string, CommandHandler> = {
         status: string
         progress: number
         description: string
+        parentTaskId: string | null
+        assigneeBotId: string | null
       }[]
     }>(client, 'bots.tasks.list', callerChat())
     printResult(result, json, (value) =>
@@ -90,9 +92,37 @@ export const BOT_WORK_HANDLERS: Record<string, CommandHandler> = {
         `本群任务池 · ${value.botName} · ${value.tasks.length} 项`,
         ...value.tasks.map(
           (task) =>
-            `${task.id}  r${task.revision}  [${task.status}] ${task.progress}%  ${task.title}`
+            `${task.id}  r${task.revision}  [${task.status}] ${task.progress}%  ${task.title}${task.assigneeBotId ? `  @${task.assigneeBotId}` : '  待认领'}${task.parentTaskId ? `  parent=${task.parentTaskId}` : ''}`
         )
       ].join('\n')
+    )
+  },
+  'bot task create': async ({ client, json, flags }) => {
+    const parent = getPresentStringFlag(flags, 'parent')
+    const title = (getPresentStringFlag(flags, 'title') ?? '').trim()
+    if (!title) throw new Error('Pass a non-empty --title for the subtask.')
+    const description = getOptionalStringFlag(flags, 'description')?.trim()
+    const assignee = getOptionalStringFlag(flags, 'assignee')?.trim()
+    const weightRaw = getOptionalStringFlag(flags, 'weight')
+    const weight = weightRaw === undefined ? undefined : Number(weightRaw)
+    if (weight !== undefined && (!Number.isFinite(weight) || weight < 0.1 || weight > 100))
+      throw new Error('--weight must be a number from 0.1 to 100.')
+    const assigneeBotId = assignee ? (await findBot(client, assignee)).id : undefined
+    const result = await callBots<{
+      task: { id: string; revision: number; title: string; status: string }
+    }>(client, 'bots.tasks.create', {
+      ...callerChat(),
+      parentTaskId: parent,
+      title,
+      ...(description ? { description } : {}),
+      ...(assigneeBotId ? { assigneeBotId } : {}),
+      ...(weight !== undefined ? { weight } : {})
+    })
+    const task = result.result.task
+    printResult(
+      result,
+      json,
+      () => `Created subtask ${task.id} r${task.revision} [${task.status}] ${task.title}`
     )
   },
   'bot cards': async ({ client, json }) => {
@@ -121,6 +151,33 @@ export const BOT_WORK_HANDLERS: Record<string, CommandHandler> = {
               ].join('\n')
             )
             .join('\n\n')
+    )
+  },
+  'bot templates': async ({ client, json }) => {
+    const result = await callBots<{
+      botName: string
+      groupId: string
+      templates: {
+        title: string
+        content: string
+        tags: string[]
+        pinned: boolean
+        revision: number
+      }[]
+    }>(client, 'bots.groupTemplates.list', callerChat())
+    printResult(result, json, (value) =>
+      [
+        `本群共享模板 · ${value.botName} · ${value.templates.length} 项（只读）`,
+        ...value.templates.map((template) =>
+          [
+            `${template.pinned ? '★ ' : ''}${template.title}  r${template.revision}`,
+            template.tags.length ? `  标签：${template.tags.join('、')}` : null,
+            template.content
+          ]
+            .filter(Boolean)
+            .join('\n')
+        )
+      ].join('\n\n')
     )
   },
   'bot announcement ack': async ({ client, json, flags }) => {

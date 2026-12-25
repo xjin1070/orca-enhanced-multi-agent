@@ -4,8 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../../shared/bot-types'
 import { BotGroupWorkflowActionBar } from './BotGroupWorkflowActionBar'
 import {
+  botGroupAssignmentDisplayLabel,
   botGroupWorkflowAllowsSubagents,
   botGroupWorkflowState,
+  botGroupWorkflowTaskDraft,
+  reconcileBotGroupWorkflowTasks,
+  workflowTaskPoolNotice,
+  type BotGroupWorkflowPoolTask,
   recordBotGroupWorkflowDispatch,
   reconcileBotGroupWorkflow,
   resetBotGroupWorkflowStoreForTests,
@@ -132,6 +137,15 @@ describe('prototype Agent Collaboration workflow modes', () => {
     const view = render(
       <BotGroupWorkflowActionBar group={group} members={members} onSubmit={onSubmit} />
     )
+    const actionBar = document.querySelector('[data-bot-workflow-action-bar]') as HTMLElement
+    expect(actionBar.className).toContain('mx-auto')
+    expect(actionBar.className).toContain('max-w-(--chat-content-max-width)')
+    expect(actionBar.querySelector('[data-bot-workflow-status]')?.className).toContain(
+      'justify-self-start'
+    )
+    expect(screen.getByRole('button', { name: '发送到群聊' }).className).toContain(
+      'justify-self-end'
+    )
     expect(screen.getByRole('button', { name: '发送到群聊' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '发送到群聊' }))
     expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -158,5 +172,140 @@ describe('prototype Agent Collaboration workflow modes', () => {
     view.rerender(<BotGroupWorkflowActionBar group={group} members={members} onSubmit={onSubmit} />)
     expect(screen.getByRole('button', { name: '严格省流发送' })).toBeTruthy()
     expect(screen.getByText(/严格省流 · 仅 DS 回答/)).toBeTruthy()
+  })
+
+  it('creates durable claim and lead tasks, emits task-pool instructions and projects backend progress', () => {
+    expect(botGroupWorkflowTaskDraft({ mode: 'discuss', leadBotId: null }, '做设计')).toBeNull()
+    expect(botGroupWorkflowTaskDraft({ mode: 'claim', leadBotId: null }, '/compact')).toBeNull()
+    expect(botGroupWorkflowTaskDraft({ mode: 'claim', leadBotId: null }, '做设计')).toEqual({
+      title: '做设计',
+      description: '做设计',
+      assigneeBotId: null
+    })
+    expect(botGroupWorkflowTaskDraft({ mode: 'lead', leadBotId: 'ds' }, '写论文')).toEqual({
+      title: '统筹：写论文',
+      description: '写论文',
+      assigneeBotId: 'ds',
+      progressMode: 'rollup'
+    })
+    const claimTask: BotGroupWorkflowPoolTask = {
+      id: 'task-claim',
+      revision: 1,
+      title: '做设计',
+      status: 'pending',
+      assigneeBotId: null,
+      progress: 0,
+      parentTaskId: null,
+      createdAt: 100
+    }
+    setBotGroupWorkflowMode('durable-claim', 'claim')
+    const claimConfig = botGroupWorkflowState('durable-claim').config
+    recordBotGroupWorkflowDispatch(
+      'durable-claim',
+      claimConfig,
+      ['ds', 'codex'],
+      '做设计',
+      claimTask
+    )
+    expect(botGroupWorkflowState('durable-claim').assignments).toEqual({})
+    const claimNotice = workflowTaskPoolNotice(claimTask, claimConfig)
+    expect(claimNotice).toContain('taskId：task-claim · revision：1')
+    expect(claimNotice).toContain('orca bot task claim --task task-claim --revision 1')
+    expect(claimNotice).toContain('--status in_progress --progress')
+    expect(claimNotice).toContain('--status review --progress 95')
+    reconcileBotGroupWorkflowTasks('durable-claim', [
+      { ...claimTask, assigneeBotId: 'codex', status: 'claimed', revision: 2 }
+    ])
+    expect(botGroupWorkflowState('durable-claim').assignments.codex).toMatchObject({
+      poolTaskId: 'task-claim',
+      status: 'pending',
+      revision: 2,
+      progress: 0
+    })
+    reconcileBotGroupWorkflowTasks('durable-claim', [
+      { ...claimTask, assigneeBotId: 'codex', status: 'in_progress', progress: 40, revision: 3 }
+    ])
+    expect(botGroupWorkflowState('durable-claim').assignments.codex).toMatchObject({
+      status: 'running',
+      progress: 40,
+      revision: 3,
+      poolStatus: 'in_progress'
+    })
+
+    const leadTask: BotGroupWorkflowPoolTask = {
+      id: 'task-lead',
+      revision: 1,
+      title: '统筹：写论文',
+      status: 'claimed',
+      assigneeBotId: 'ds',
+      progress: 0,
+      parentTaskId: null,
+      createdAt: 200
+    }
+    setBotGroupWorkflowMode('durable-lead', 'lead', 'ds')
+    const leadConfig = botGroupWorkflowState('durable-lead').config
+    recordBotGroupWorkflowDispatch('durable-lead', leadConfig, ['ds', 'codex'], '写论文', leadTask)
+    expect(botGroupWorkflowState('durable-lead').assignments.ds).toMatchObject({
+      poolTaskId: 'task-lead',
+      status: 'pending',
+      revision: 1
+    })
+    const leadNotice = workflowTaskPoolNotice(leadTask, leadConfig, 'DS')
+    expect(leadNotice).toContain('orca bot task create --parent task-lead')
+    expect(leadNotice).toContain('--assignee "成员名或Bot ID"')
+    expect(leadNotice).toContain('进度由子任务按权重自动汇总')
+    expect(leadNotice).toContain('开始统筹：orca bot task update --task task-lead')
+    expect(leadNotice).not.toContain('--progress <0-100> 回写此统筹任务')
+    reconcileBotGroupWorkflowTasks('durable-lead', [
+      { ...leadTask, status: 'in_progress', progress: 25, revision: 2 },
+      {
+        id: 'task-child',
+        revision: 1,
+        title: '实现发布说明',
+        status: 'in_progress',
+        assigneeBotId: 'codex',
+        progress: 60,
+        parentTaskId: 'task-lead',
+        createdAt: 201
+      }
+    ])
+    expect(botGroupWorkflowState('durable-lead').assignments.ds).toMatchObject({
+      status: 'running',
+      progress: 25
+    })
+    expect(
+      botGroupAssignmentDisplayLabel(botGroupWorkflowState('durable-lead').assignments.ds!)
+    ).toBe('进行中')
+    reconcileBotGroupWorkflow('durable-lead', new Map([['ds', false]]))
+    expect(botGroupWorkflowState('durable-lead').assignments.ds).toMatchObject({
+      status: 'running',
+      poolStatus: 'in_progress',
+      progress: 25
+    })
+    expect(botGroupWorkflowState('durable-lead').assignments.codex).toMatchObject({
+      title: '实现发布说明',
+      parentTaskId: 'task-lead',
+      status: 'running',
+      progress: 60
+    })
+    reconcileBotGroupWorkflowTasks('durable-lead', [
+      { ...leadTask, status: 'review', progress: 95, revision: 3 },
+      {
+        id: 'task-child',
+        revision: 2,
+        title: '实现发布说明',
+        status: 'done',
+        assigneeBotId: 'codex',
+        progress: 100,
+        parentTaskId: 'task-lead',
+        createdAt: 201
+      }
+    ])
+    expect(
+      botGroupAssignmentDisplayLabel(botGroupWorkflowState('durable-lead').assignments.ds!)
+    ).toBe('待验收')
+    expect(
+      botGroupAssignmentDisplayLabel(botGroupWorkflowState('durable-lead').assignments.codex!)
+    ).toBe('已完成')
   })
 })

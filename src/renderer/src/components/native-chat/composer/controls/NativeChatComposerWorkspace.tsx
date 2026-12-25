@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Check, Folder, GitBranch, GitCommitHorizontal, Server } from 'lucide-react'
 import { useShallow } from '@/store/shallow'
 import { toast } from 'sonner'
@@ -27,12 +27,15 @@ export function NativeChatComposerWorkspace({
   terminalTabId,
   structuredTransport,
   pendingCreationId,
-  isWorking = false
+  isWorking = false,
+  footerAccessory
 }: {
   terminalTabId: string
   pendingCreationId?: string
   structuredTransport?: NativeChatComposerWorkspaceTarget
   isWorking?: boolean
+  /** Compact composer-owned utility shown at the far right of the workspace footer. */
+  footerAccessory?: ReactNode
 }): React.JSX.Element {
   const t = useTranslate()
   const { worktreeId, runtimeEnvironmentId } = structuredTransport ?? {}
@@ -207,6 +210,7 @@ export function NativeChatComposerWorkspace({
       <span className="ml-auto flex min-w-0 shrink items-center empty:hidden">
         <NativeChatAntigravityAuthChip textClassName={FOOTER_TEXT} />
       </span>
+      {footerAccessory ? <div className="flex shrink-0 items-center">{footerAccessory}</div> : null}
     </div>
   )
 }

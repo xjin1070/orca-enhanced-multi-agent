@@ -1,4 +1,11 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef
+} from 'react'
 import { elementScroll } from '@tanstack/react-virtual'
 import { useWindowedVirtualizer } from '@/lib/list-interaction/use-windowed-command-virtualizer'
 import type { ProgrammaticScrollMarks } from '@/lib/list-interaction/virtualized-scrolling/programmatic-scroll-marks'
@@ -18,10 +25,16 @@ import { useBotGroupMessageRange } from './use-bot-group-message-range'
 import { BotGroupTurn } from './BotGroupTurn'
 import { BotGroupRemoteAsk } from './BotGroupRemoteAsk'
 import { BotGroupUnaskedLine } from './BotGroupUnaskedLine'
+import { flashBotGroupTurn } from './bot-group-turn-highlight'
 
 const BOT_GROUP_WINDOW_OVERSCAN = 6
 
 type TimelineMessage = BotGroupMessage & { detached?: true }
+
+export type BotGroupMessageListHandle = {
+  /** Bring an Agent turn to the top of the room transcript, mounting its virtualized message row when needed. */
+  scrollToTurn: (operationId: string) => boolean
+}
 type BotGroupReadingAnchor =
   | { atEnd: true }
   | { atEnd: false; messageId: string; offsetInRow: number }
@@ -50,7 +63,9 @@ export function BotGroupMessageList({
   onStop,
   onReply,
   scrollMessageToTop,
-  unaskedOwnerIds
+  unaskedOwnerIds,
+  navigationRef,
+  onReferenceFile
 }: {
   messages: readonly TimelineMessage[]
   hostId: BotGroup['hostId']
@@ -75,6 +90,8 @@ export function BotGroupMessageList({
   scrollMessageToTop: (row: HTMLElement, edge?: 'start' | 'end', inset?: number) => void
   /** Owner posts whose stored turns and remote asks are both empty. */
   unaskedOwnerIds: ReadonlySet<string>
+  navigationRef?: React.RefObject<BotGroupMessageListHandle | null>
+  onReferenceFile?: (path: string) => boolean
 }): React.JSX.Element {
   const virtualizerScrollOffset = useRef<(() => number | null | undefined) | null>(null)
   const { scrollMargin, sizerRef } = useNativeChatScrollMargin({
@@ -238,6 +255,36 @@ export function BotGroupMessageList({
   )
   const measureRow = useNativeChatRowMeasure(virtualizer, isVisible)
 
+  useImperativeHandle(
+    navigationRef,
+    () => ({
+      scrollToTurn(operationId: string): boolean {
+        const messageIndex = messages.findIndex((message) =>
+          message.turns.some((turn) => turn.operationId === operationId)
+        )
+        if (messageIndex < 0) return false
+        flashBotGroupTurn(operationId)
+        const alignTurn = (): void => {
+          const scroller = scrollRef.current
+          const turn = scroller?.querySelector<HTMLElement>(
+            `[data-group-turn="${CSS.escape(operationId)}"]`
+          )
+          if (turn) scrollMessageToTop(turn, 'start', 8)
+        }
+        leaveEnd()
+        // Already-mounted rows align immediately; rows far away mount after the virtualizer moves.
+        alignTurn()
+        virtualizer.scrollToIndex(messageIndex, { align: 'start' })
+        requestAnimationFrame(() => {
+          alignTurn()
+          requestAnimationFrame(alignTurn)
+        })
+        return true
+      }
+    }),
+    [leaveEnd, messages, scrollMessageToTop, scrollRef, virtualizer]
+  )
+
   return (
     <div ref={sizerRef} data-bot-group-window className="relative w-full">
       {virtualItems.map((item, position) => {
@@ -286,6 +333,7 @@ export function BotGroupMessageList({
                     onStop={onStop}
                     onReply={onReply}
                     scrollMessageToTop={scrollMessageToTop}
+                    onReferenceFile={onReferenceFile}
                   />
                 ))}
                 {message.remoteAsks?.map((ask) => (

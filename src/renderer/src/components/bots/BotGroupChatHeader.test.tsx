@@ -1,8 +1,15 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../../shared/bot-types'
 import { BotGroupChatHeader } from './BotGroupChatHeader'
+
+const mocks = vi.hoisted(() => ({
+  openBotSettings: vi.fn(),
+  updateBot: vi.fn(async () => undefined)
+}))
+vi.mock('./bot-settings-open', () => ({ openBotSettings: mocks.openBotSettings }))
+vi.mock('@/lib/bot-catalog', () => ({ updateBot: mocks.updateBot }))
 
 const members = [
   { id: 'agy', hostId: 'local', name: 'Agy', avatar: null, avatarColor: null, avatarOutfit: null },
@@ -23,7 +30,10 @@ vi.mock('./BotAvatar', () => ({
 }))
 vi.mock('./BotGroupTraceModeControl', () => ({ BotGroupTraceModeControl: () => null }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
 describe('BotGroupChatHeader output filter', () => {
   it('shows All plus one clickable avatar chip per member and reports selection changes', () => {
@@ -60,5 +70,24 @@ describe('BotGroupChatHeader output filter', () => {
     expect(onSelectBot).toHaveBeenLastCalledWith(null)
     fireEvent.click(all)
     expect(onSelectBot).toHaveBeenLastCalledWith(null)
+  })
+
+  it('opens Bot settings from a member chip context menu without changing the output filter', async () => {
+    const onSelectBot = vi.fn()
+    const group = {} as Parameters<typeof BotGroupChatHeader>[0]['group']
+    render(
+      <BotGroupChatHeader
+        group={group}
+        title="测试群"
+        selectedBotId={null}
+        onSelectBot={onSelectBot}
+      />
+    )
+    const chip = screen.getByRole('button', { name: '只看 Agy 的输出' })
+    fireEvent.contextMenu(chip)
+    const settings = await screen.findByRole('menuitem', { name: /Bot 设置|Bot settings/ })
+    fireEvent.click(settings)
+    await waitFor(() => expect(mocks.openBotSettings).toHaveBeenCalledWith('agy'))
+    expect(onSelectBot).not.toHaveBeenCalled()
   })
 })

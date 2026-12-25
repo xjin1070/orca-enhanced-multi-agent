@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { ArrowUp, Crown, ListTodo, ShieldCheck, Trophy, Users } from 'lucide-react'
 import type { Bot as BotRecord } from '../../../../shared/bot-types'
 import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-group'
@@ -7,11 +8,14 @@ import { BOT_GROUP_ACTION_LABELS, useBotGroupWorkflow } from './bot-group-workfl
 export function BotGroupWorkflowActionBar({
   group,
   members,
-  onSubmit
+  onSubmit,
+  navigation
 }: {
   group: BotGroupRecord
   members: readonly BotRecord[]
   onSubmit: () => void
+  /** Optional center control for navigating Agent task turns in the room transcript. */
+  navigation?: ReactNode
 }): React.JSX.Element {
   const workflow = useBotGroupWorkflow(group.id)
   const mode = workflow?.config.mode ?? 'discuss'
@@ -47,18 +51,19 @@ export function BotGroupWorkflowActionBar({
   const activeTone = mode === 'discuss' ? 'text-muted-foreground' : 'text-amber-500'
   return (
     <div
-      className="flex w-full min-w-0 items-center justify-between gap-2 px-2.5 pb-1.5"
+      className="mx-auto grid w-full min-w-0 max-w-(--chat-content-max-width) grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-2.5 pb-1.5"
       data-bot-workflow-action-bar=""
       data-bot-workflow-action-mode={mode}
     >
       <div
         data-bot-workflow-status=""
         title={status}
-        className="flex min-w-0 items-center gap-1.5 rounded-full border border-border/60 bg-muted/25 py-1 pl-2 pr-2.5 text-[10px] leading-4 text-muted-foreground"
+        className="flex min-w-0 max-w-full items-center justify-self-start gap-1.5 rounded-full border border-border/60 bg-muted/25 py-1 pl-2 pr-2.5 text-[10px] leading-4 text-muted-foreground"
       >
         <Icon aria-hidden className={`size-3 shrink-0 ${activeTone}`} />
         <span className="min-w-0 truncate">{status}</span>
       </div>
+      {navigation}
       <button
         type="button"
         data-bot-workflow-send={mode}
@@ -66,7 +71,7 @@ export function BotGroupWorkflowActionBar({
         title={needsLead ? '请先在顶部选择主 Agent' : '提交输入框里的内容'}
         disabled={needsLead}
         onClick={onSubmit}
-        className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${mode === 'discuss' ? 'border border-border bg-background/70 text-foreground hover:bg-foreground/5' : 'bg-amber-500 text-zinc-950 hover:bg-amber-400'}`}
+        className={`inline-flex shrink-0 items-center justify-self-end gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${mode === 'discuss' ? 'border border-border bg-background/70 text-foreground hover:bg-foreground/5' : 'bg-amber-500 text-zinc-950 hover:bg-amber-400'}`}
       >
         <Icon aria-hidden className="size-3" />
         {label}

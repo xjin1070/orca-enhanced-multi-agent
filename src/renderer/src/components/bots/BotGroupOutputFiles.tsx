@@ -3,15 +3,23 @@ import { NativeChatFileCard, nativeChatFileType } from '../native-chat/files/Nat
 import type { NativeChatFileOpener } from '../native-chat/links/actions/use-native-chat-file-link-click'
 import { createNativeChatFileHref } from '../../../../shared/native-chat/file-access/native-chat-href-routing'
 import type { BotOutputFile } from './bot-output-files'
+import type { LocalPathOpenOwner } from '@/lib/files/os-open/local-path-open-guard'
+import { BotGroupOutputFileContextMenu } from './BotGroupOutputFileContextMenu'
 
 /** Delivered files mentioned by a finished Bot reply, shown as native chat file cards under the answer. */
 export function BotGroupOutputFiles({
   files,
-  opener
+  opener,
+  revealOwner = 'unresolved',
+  onReference,
+  onLocate
 }: {
   files: readonly BotOutputFile[]
   /** The member's own file-link context; when absent cards stay visible but inert. */
   opener: NativeChatFileOpener | undefined
+  revealOwner?: LocalPathOpenOwner
+  onReference?: (path: string) => boolean
+  onLocate?: () => void
 }): React.JSX.Element | null {
   if (files.length === 0) return null
   return (
@@ -36,14 +44,24 @@ export function BotGroupOutputFiles({
             }
           : null
         return (
-          <NativeChatFileCard
+          <BotGroupOutputFileContextMenu
             key={file.path}
-            variant="card"
-            path={file.path}
-            name={file.name}
-            meta={`${nativeChatFileType(file.path)}${opener ? ' · 点击预览' : ' · 文件'}`}
-            action={action}
-          />
+            file={file}
+            opener={opener}
+            revealOwner={revealOwner}
+            onReference={onReference}
+            onLocate={onLocate}
+          >
+            <span data-native-chat-context-menu-ignore="" className="inline-flex max-w-full">
+              <NativeChatFileCard
+                variant="card"
+                path={file.path}
+                name={file.name}
+                meta={`${nativeChatFileType(file.path)}${opener ? ' · 点击预览' : ' · 文件'}`}
+                action={action}
+              />
+            </span>
+          </BotGroupOutputFileContextMenu>
         )
       })}
     </div>

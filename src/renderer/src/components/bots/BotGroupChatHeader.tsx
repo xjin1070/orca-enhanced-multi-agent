@@ -4,22 +4,35 @@ import type { BotGroup } from '../../../../shared/bots/bot-group'
 import { botGroupFaces } from '../../../../shared/bots/bot-group-face-layout'
 import { BotAvatar } from './BotAvatar'
 import { BotGroupFaces } from './BotGroupFaces'
+import { BotGroupMemberContextMenu } from './BotGroupMemberContextMenu'
 import { BotGroupTraceModeControl } from './BotGroupTraceModeControl'
 import { BotGroupTaskPool } from './BotGroupTaskPool'
+import { BotGroupFilePool } from './BotGroupFilePool'
+import type { BotGroupPoolFile } from './bot-group-file-pool'
+import type { useBotGroupFileContexts } from './BotGroupTranscriptOwner'
 import { BotGroupWorkflowControl } from './BotGroupWorkflowControl'
 import { useBotGroupMembers } from './use-bot-group-members'
+
+type GroupFileContexts = ReturnType<typeof useBotGroupFileContexts>
+const NO_FILE_CONTEXTS: GroupFileContexts = new Map()
 
 export function BotGroupChatHeader({
   group,
   title,
   selectedBotId,
-  onSelectBot
+  onSelectBot,
+  files = [],
+  fileContexts = NO_FILE_CONTEXTS,
+  onReferenceFile = () => false
 }: {
   group: BotGroup
   title: string
   /** null: All (the normal room). A Bot id: only that Bot's outputs in this room. */
   selectedBotId: string | null
   onSelectBot: (botId: string | null) => void
+  files?: readonly BotGroupPoolFile[]
+  fileContexts?: GroupFileContexts
+  onReferenceFile?: (path: string) => boolean
 }): React.JSX.Element {
   const members = useBotGroupMembers(group)
   return (
@@ -42,7 +55,10 @@ export function BotGroupChatHeader({
           {title}
         </h2>
         <BotGroupTraceModeControl />
-        <BotGroupTaskPool group={group} members={members} />
+        <div className="ml-auto mr-[9rem] flex shrink-0 items-center gap-1">
+          <BotGroupTaskPool group={group} members={members} />
+          <BotGroupFilePool files={files} contexts={fileContexts} onReference={onReferenceFile} />
+        </div>
       </div>
       {members.length > 0 ? (
         <div
@@ -73,23 +89,24 @@ export function BotGroupChatHeader({
             const selected = selectedBotId === bot.id
             const name = bot.name
             return (
-              <button
-                key={botRefKey(bot)}
-                type="button"
-                aria-pressed={selected}
-                aria-label={`只看 ${name} 的输出`}
-                title={selected ? `取消筛选 ${name}，回到全部` : `只看 ${name} 的输出`}
-                onClick={() => onSelectBot(selected ? null : bot.id)}
-                className={cn(
-                  'flex shrink-0 items-center gap-1 rounded-full border py-0.5 pl-0.5 pr-2 text-[11px] leading-4 transition-colors',
-                  selected
-                    ? 'border-foreground/30 bg-foreground/10 font-medium text-foreground'
-                    : 'border-transparent text-muted-foreground hover:bg-foreground/5 hover:text-foreground'
-                )}
-              >
-                <BotAvatar bot={bot} className="size-5 rounded-full text-[10px]" />
-                <span className="max-w-28 truncate">{name}</span>
-              </button>
+              <BotGroupMemberContextMenu key={botRefKey(bot)} bot={bot}>
+                <button
+                  type="button"
+                  aria-pressed={selected}
+                  aria-label={`只看 ${name} 的输出`}
+                  title={selected ? `取消筛选 ${name}，回到全部` : `只看 ${name} 的输出`}
+                  onClick={() => onSelectBot(selected ? null : bot.id)}
+                  className={cn(
+                    'flex shrink-0 items-center gap-1 rounded-full border py-0.5 pl-0.5 pr-2 text-[11px] leading-4 transition-colors',
+                    selected
+                      ? 'border-foreground/30 bg-foreground/10 font-medium text-foreground'
+                      : 'border-transparent text-muted-foreground hover:bg-foreground/5 hover:text-foreground'
+                  )}
+                >
+                  <BotAvatar bot={bot} className="size-5 rounded-full text-[10px]" />
+                  <span className="max-w-28 truncate">{name}</span>
+                </button>
+              </BotGroupMemberContextMenu>
             )
           })}
         </div>

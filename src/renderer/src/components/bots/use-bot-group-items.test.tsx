@@ -661,3 +661,70 @@ it('reports a failed member only once no other member is still loading', async (
   }
   await waitFor(() => expect(seen.at(-1)!.failedRetry).not.toBeNull())
 })
+
+it('filters foreign closed items even if a scoped response contains them and keeps only this room and its home handoffs', async () => {
+  const bot: Bot = {
+    ...largeBots[0],
+    id: 'scope-isolation-bot',
+    name: 'Scoped bot',
+    folder: 'scope-isolation',
+    folderWorkspaceId: 'w-scope-isolation'
+  }
+  const current = makeTestBotItem(31, {
+    uid: 'current-room-closed',
+    status: 'done',
+    owner: { botId: bot.id, name: bot.name },
+    chat: { kind: 'chat', id: 'room-current', title: 'Current room' },
+    title: 'Current room work'
+  })
+  const foreign = makeTestBotItem(32, {
+    uid: 'foreign-room-closed',
+    status: 'done',
+    owner: { botId: bot.id, name: bot.name },
+    chat: { kind: 'chat', id: 'room-foreign', title: 'Other room' },
+    title: 'Other room work'
+  })
+  const homeHandoff = makeTestBotItem(33, {
+    uid: 'current-room-home-handoff',
+    status: 'done',
+    owner: { botId: bot.id, name: bot.name },
+    chat: { kind: 'home', id: 'home-of-bot', title: null },
+    madeBy: { botId: 'teammate', name: 'Teammate', chatId: 'room-current' },
+    title: 'Handoff made in current room'
+  })
+  let latest: BotGroupItems | null = null
+  const chatIdsOf = (): readonly string[] => ['room-current']
+  render(
+    <GroupItemsHarness
+      members={[bot]}
+      chatIdsOf={chatIdsOf}
+      onResult={(value) => {
+        latest = value
+      }}
+    />
+  )
+  await waitFor(() => {
+    expect(rpcResolvers.items.get(bot.id)?.length ?? 0).toBeGreaterThanOrEqual(1)
+    expect(rpcResolvers.chatTree.get(bot.id)?.length ?? 0).toBeGreaterThanOrEqual(1)
+    expect(rpcResolvers.activity.get(bot.id)?.length ?? 0).toBeGreaterThanOrEqual(1)
+  })
+  for (const resolve of rpcResolvers.items.get(bot.id)?.splice(0) ?? []) {
+    resolve({ items: [current, foreign, homeHandoff], counts: { done: 3 }, seenEventId: 'e1' })
+  }
+  for (const resolve of rpcResolvers.chatTree.get(bot.id)?.splice(0) ?? []) {
+    resolve({ chats: [], workspaceChats: {} })
+  }
+  for (const resolve of rpcResolvers.activity.get(bot.id)?.splice(0) ?? []) {
+    resolve(makeActivity(1, bot.id))
+  }
+  await waitFor(() => expect(latest?.ready).toBe(true))
+  expect(latest!.shown.map((item) => item.uid).toSorted()).toEqual([
+    'current-room-closed',
+    'current-room-home-handoff'
+  ])
+  expect(latest!.list.groups.closed.map((item) => item.uid).toSorted()).toEqual([
+    'current-room-closed',
+    'current-room-home-handoff'
+  ])
+  expect(latest!.shown.some((item) => item.uid === foreign.uid)).toBe(false)
+})

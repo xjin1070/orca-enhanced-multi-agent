@@ -24,8 +24,11 @@ import {
   BotGroupTaskCreate,
   BotGroupTaskUpdate,
   BotGroupTaskStop,
+  BotGroupTaskDelete,
   BotPublicCardSave,
-  BotGroupCardsMarkDelivered
+  BotGroupCardsMarkDelivered,
+  BotGroupPromptTemplateSave,
+  BotGroupPromptTemplateDelete
 } from '../../../../shared/bots/bot-group-collaboration'
 import {
   waitCollaboration,
@@ -35,8 +38,11 @@ import {
   createTask,
   updateTask,
   stopTask,
+  deleteTask,
   savePublicCard,
-  markCardsDelivered
+  markCardsDelivered,
+  savePromptTemplate,
+  deletePromptTemplate
 } from './bot-group-collaboration'
 
 async function botGroups(runtime: OrcaRuntimeService) {
@@ -302,6 +308,45 @@ export const BOT_GROUP_METHODS = [
     }
   }),
   defineMethod({
+    name: 'bots.groups.tasks.delete',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupTaskDelete,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      groups.store.get(params.groupId)
+      return { snapshot: deleteTask(context.runtime, params) }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.templates.save',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupPromptTemplateSave,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      groups.store.get(params.groupId)
+      return { snapshot: savePromptTemplate(context.runtime, params) }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.templates.delete',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupPromptTemplateDelete,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      groups.store.get(params.groupId)
+      return { snapshot: deletePromptTemplate(context.runtime, params) }
+    }
+  }),
+  defineMethod({
     name: 'bots.groups.tasks.create',
     permission: 'workspace',
     share: 'not-shared',
@@ -311,7 +356,8 @@ export const BOT_GROUP_METHODS = [
       context.runtime.bots.assertEnabled()
       const groups = await botGroups(context.runtime)
       groups.store.get(params.groupId)
-      return { snapshot: createTask(context.runtime, params) }
+      const snapshot = createTask(context.runtime, params)
+      return { snapshot, task: snapshot.tasks.at(-1) }
     }
   }),
   defineMethod({

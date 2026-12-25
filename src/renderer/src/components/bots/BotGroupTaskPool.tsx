@@ -10,8 +10,18 @@ import {
   Pin,
   PinOff,
   X,
-  GripVertical
+  GripVertical,
+  Trash2,
+  Crown,
+  CheckCircle2
 } from 'lucide-react'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select'
 import { BotAvatar } from './BotAvatar'
 import type { Bot } from '../../../../shared/bot-types'
 import type { BotGroup } from '../../../../shared/bots/bot-group'
@@ -24,6 +34,10 @@ import {
   refreshBotGroupCollaboration,
   useBotGroupCollaboration
 } from './bot-group-collaboration-store'
+import {
+  acknowledgeBotGroupLeadCompletion,
+  useBotGroupLeadCompletion
+} from './bot-group-lead-completion'
 
 const STATUS_LABEL: Record<BotGroupTaskStatus, string> = {
   pending: '待分配',
@@ -64,11 +78,11 @@ function TaskRow({
   task: BotGroupTask
   members: readonly Bot[]
 }): React.JSX.Element {
-  const [progress, setProgress] = useState(task.progress)
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(task.title)
   const [description, setDescription] = useState(task.description)
   const [error, setError] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const busy = (promise: Promise<unknown>) =>
     void promise.then((result) => {
       if (result === null) setError('操作冲突或被拒绝，请刷新后重试。')
@@ -155,35 +169,56 @@ function TaskRow({
       ) : null}
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-muted-foreground">
         <span>负责人</span>
-        <select
-          aria-label={`${task.title} 负责人`}
-          value={task.assigneeBotId ?? ''}
-          onChange={(event) => update({ assigneeBotId: event.target.value || null })}
-          className="max-w-28 rounded border border-border bg-background px-1 py-0.5 text-[10px] text-foreground outline-none"
+        <Select
+          value={task.assigneeBotId ?? '__unassigned__'}
+          onValueChange={(value) =>
+            update({ assigneeBotId: value === '__unassigned__' ? null : value })
+          }
         >
-          <option value="">未指派</option>
-          {members.map((member) => (
-            <option key={member.id} value={member.id}>
-              {member.name}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger
+            aria-label={`${task.title} 负责人`}
+            size="xs"
+            density="compact"
+            className="h-6 min-w-24 max-w-28 gap-1 rounded-md border-border/70 bg-background/70 px-2 py-0 text-[10px] text-foreground shadow-none dark:bg-background/70"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent position="popper" className="min-w-32">
+            <SelectItem value="__unassigned__">未指派</SelectItem>
+            {members.map((member) => (
+              <SelectItem key={member.id} value={member.id}>
+                {member.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         {assign ? <BotAvatar bot={assign} className="size-4" /> : null}
-        <span className="ml-auto tabular-nums">{progress}%</span>
+        <span className="ml-auto tabular-nums">{task.progress}%</span>
       </div>
-      <input
-        aria-label={`${task.title} 进度`}
-        type="range"
-        min={0}
-        max={100}
-        step={5}
-        value={progress}
-        disabled={task.status === 'done'}
-        onChange={(event) => setProgress(Number(event.target.value))}
-        onPointerUp={() => update({ progress })}
-        onKeyUp={() => update({ progress })}
-        className="mt-1 h-1.5 w-full cursor-pointer accent-amber-500 disabled:cursor-default"
-      />
+      <div className="mt-1.5 flex items-center gap-2">
+        <div
+          role="progressbar"
+          aria-label={`${task.title} 进度`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={task.progress}
+          className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-background"
+        >
+          <div
+            className="h-full rounded-full bg-amber-500 transition-[width] duration-300"
+            style={{ width: `${task.progress}%` }}
+          />
+        </div>
+        {task.progressMode === 'rollup' ? (
+          <span
+            data-task-progress-mode="rollup"
+            title="由子任务按权重自动汇总，不能手动修改"
+            className="shrink-0 rounded bg-sky-500/10 px-1.5 py-0.5 text-[9px] text-sky-700 dark:text-sky-300"
+          >
+            自动汇总
+          </span>
+        ) : null}
+      </div>
       <div className="mt-1 flex flex-wrap items-center gap-1">
         {task.status === 'pending' ? (
           <button
@@ -198,7 +233,7 @@ function TaskRow({
         {task.status === 'claimed' ? (
           <button
             type="button"
-            onClick={() => update({ status: 'in_progress', progress: Math.max(task.progress, 5) })}
+            onClick={() => update({ status: 'in_progress' })}
             className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300"
           >
             开始执行
@@ -207,7 +242,7 @@ function TaskRow({
         {['in_progress', 'blocked'].includes(task.status) ? (
           <button
             type="button"
-            onClick={() => update({ status: 'review', progress: 95 })}
+            onClick={() => update({ status: 'review' })}
             className="rounded bg-cyan-500/15 px-1.5 py-0.5 text-[10px] text-cyan-700 dark:text-cyan-300"
           >
             <Check className="mr-0.5 inline size-2.5" />
@@ -227,14 +262,14 @@ function TaskRow({
           <>
             <button
               type="button"
-              onClick={() => update({ status: 'done', progress: 100 })}
+              onClick={() => update({ status: 'done' })}
               className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300"
             >
               验收通过
             </button>
             <button
               type="button"
-              onClick={() => update({ status: 'in_progress', progress: 90 })}
+              onClick={() => update({ status: 'in_progress' })}
               className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/10"
             >
               退回修改
@@ -254,9 +289,7 @@ function TaskRow({
         {['done', 'stopped', 'failed', 'canceled'].includes(task.status) ? (
           <button
             type="button"
-            onClick={() =>
-              update({ status: task.assigneeBotId ? 'claimed' : 'pending', progress: 0 })
-            }
+            onClick={() => update({ status: task.assigneeBotId ? 'claimed' : 'pending' })}
             className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/10"
           >
             <RefreshCw className="mr-0.5 inline size-2.5" />
@@ -266,6 +299,26 @@ function TaskRow({
         <span className="ml-auto text-[9px] text-muted-foreground">
           权重 {task.weight} · r{task.revision}
         </span>
+        <button
+          type="button"
+          aria-label={confirmDelete ? '确认删除任务' : '删除任务'}
+          title={confirmDelete ? '再次点击永久删除这条任务' : '删除任务'}
+          onClick={() => {
+            if (!confirmDelete) {
+              setConfirmDelete(true)
+              return
+            }
+            busy(collaborationActions.deleteTask(group, task.id, task.revision))
+          }}
+          className={
+            confirmDelete
+              ? 'inline-flex items-center gap-0.5 rounded bg-rose-500 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-rose-400'
+              : 'inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-rose-500/10 hover:text-rose-500'
+          }
+        >
+          <Trash2 className="size-3" />
+          {confirmDelete ? '确认删除' : '删除'}
+        </button>
       </div>
       {error ? (
         <p role="alert" className="mt-1 text-[10px] text-rose-500">
@@ -389,6 +442,8 @@ export function BotGroupTaskPool({
   members: readonly Bot[]
 }): React.JSX.Element {
   const { snapshot, error } = useBotGroupCollaboration(group)
+  const leadCompletion = useBotGroupLeadCompletion(group.id)
+  const completionHighlight = leadCompletion !== undefined
   const [open, setOpen] = useState(false)
   const [dock, setDock] = useState<DockMode>('chat-edge')
   const [position, setPosition] = useState<Point>({ x: 0, y: TASK_POOL_TOP })
@@ -730,20 +785,45 @@ export function BotGroupTaskPool({
       ref={triggerRef}
       type="button"
       data-bot-task-pool-trigger=""
-      aria-label={`任务池：${done}/${tasks.length} 已完成`}
+      data-bot-task-pool-complete={completionHighlight ? 'true' : 'false'}
+      aria-label={
+        completionHighlight
+          ? `主 Agent 任务已完成，打开本群任务池（${done}/${tasks.length} 已完成）`
+          : `任务池：${done}/${tasks.length} 已完成`
+      }
       aria-expanded={open}
-      title="打开本群任务池（群聊内浮动卡片）"
+      title={
+        completionHighlight
+          ? '主 Agent 任务已完成 · 点击查看任务池'
+          : '打开本群任务池（群聊内浮动卡片）'
+      }
       onClick={() => {
         if (open) closePanel()
         else openPanel()
       }}
-      className="mr-[9rem] ml-auto flex shrink-0 items-center gap-1 rounded-full border border-border/80 bg-background/80 px-2 py-0.5 text-[11px] leading-4 text-foreground hover:bg-foreground/5"
+      className={
+        completionHighlight
+          ? 'flex shrink-0 animate-pulse items-center gap-1 rounded-full border border-amber-400/80 bg-amber-500/15 px-2 py-0.5 text-[11px] leading-4 font-semibold text-amber-500 shadow-[0_0_0_3px_rgba(245,158,11,0.12),0_0_18px_rgba(245,158,11,0.24)]'
+          : 'flex shrink-0 items-center gap-1 rounded-full border border-border/80 bg-background/80 px-2 py-0.5 text-[11px] leading-4 text-foreground hover:bg-foreground/5'
+      }
     >
-      <ListTodo aria-hidden className="size-3" />
-      任务池{' '}
-      <span className="font-semibold">
-        {done}/{tasks.length}
-      </span>
+      {completionHighlight ? (
+        <>
+          <Crown aria-hidden className="size-3" />
+          主 Agent 已完成
+          <span className="font-semibold opacity-80">
+            {done}/{tasks.length}
+          </span>
+        </>
+      ) : (
+        <>
+          <ListTodo aria-hidden className="size-3" />
+          任务池{' '}
+          <span className="font-semibold">
+            {done}/{tasks.length}
+          </span>
+        </>
+      )}
     </button>
   )
   const sidebarDocked = dock === 'sidebar' && sidebarSlot !== null
@@ -783,7 +863,11 @@ export function BotGroupTaskPool({
             data-task-pool-pinned={pinned ? 'true' : 'false'}
             data-task-pool-dragging={dragging ? 'true' : 'false'}
             data-task-pool-resizing={resizing ? 'true' : 'false'}
+            data-task-pool-completed={completionHighlight ? 'true' : 'false'}
             onWheel={(event) => event.stopPropagation()}
+            onPointerDownCapture={() => {
+              if (completionHighlight) acknowledgeBotGroupLeadCompletion(group.id)
+            }}
             style={
               sidebarDocked
                 ? { width: '100%', height: prefs.sidebarHeight }
@@ -791,8 +875,8 @@ export function BotGroupTaskPool({
             }
             className={
               sidebarDocked
-                ? `relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg border border-border/70 bg-muted/20 text-popover-foreground ${resizing ? 'select-none' : ''}`
-                : `fixed z-[70] flex flex-col overflow-hidden rounded-xl border bg-floating-surface text-popover-foreground backdrop-blur-2xl ${dropTarget ? 'border-amber-500/80 ring-2 ring-amber-500/30' : 'border-floating-border'} ${dragging ? 'shadow-[0_24px_56px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.06)]' : 'shadow-[-18px_20px_44px_rgba(0,0,0,0.46),inset_0_1px_0_rgba(255,255,255,0.04)]'} ${resizing ? 'select-none' : ''}`
+                ? `relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg border bg-muted/20 text-popover-foreground transition-[border-color,box-shadow] duration-300 ${completionHighlight ? 'border-amber-400/90 ring-2 ring-amber-400/45 shadow-[0_0_0_1px_rgba(245,158,11,0.30),0_0_36px_rgba(245,158,11,0.28),inset_0_0_32px_rgba(245,158,11,0.10)]' : 'border-border/70'} ${resizing ? 'select-none' : ''}`
+                : `fixed z-[70] flex flex-col overflow-hidden rounded-xl border bg-floating-surface text-popover-foreground backdrop-blur-2xl transition-[border-color,box-shadow] duration-300 ${dropTarget ? 'border-amber-500/80 ring-2 ring-amber-500/30' : completionHighlight ? 'border-amber-400/90 ring-2 ring-amber-400/45 shadow-[0_0_0_1px_rgba(245,158,11,0.30),0_0_36px_rgba(245,158,11,0.28),inset_0_0_32px_rgba(245,158,11,0.10)]' : 'border-floating-border'} ${dragging ? 'shadow-[0_24px_56px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.06)]' : completionHighlight ? 'shadow-[0_0_0_1px_rgba(245,158,11,0.30),0_0_36px_rgba(245,158,11,0.28),inset_0_0_32px_rgba(245,158,11,0.10)]' : 'shadow-[-18px_20px_44px_rgba(0,0,0,0.46),inset_0_1px_0_rgba(255,255,255,0.04)]'} ${resizing ? 'select-none' : ''}`
             }
           >
             <div
@@ -811,6 +895,15 @@ export function BotGroupTaskPool({
               <span className="hidden truncate text-[10px] text-muted-foreground xl:inline">
                 {sidebarDocked ? '已并入右侧' : '后端实时同步'}
               </span>
+              {completionHighlight ? (
+                <span
+                  data-task-pool-complete-badge=""
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-500"
+                >
+                  <CheckCircle2 aria-hidden className="size-2.5" />
+                  主 Agent 已完成
+                </span>
+              ) : null}
               <div className="ml-auto flex items-center gap-0.5">
                 <button
                   type="button"
@@ -910,19 +1003,27 @@ export function BotGroupTaskPool({
                   className="mt-1 min-h-14 w-full resize-y rounded-md border border-border bg-background/80 px-2 py-1.5 text-[11px] text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-amber-500/50"
                 />
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  <select
-                    aria-label="新任务负责人"
-                    value={assignee}
-                    onChange={(event) => setAssignee(event.target.value)}
-                    className="rounded-md border border-border bg-background/80 px-1.5 py-1 text-[11px] text-foreground"
+                  <Select
+                    value={assignee || '__unassigned__'}
+                    onValueChange={(value) => setAssignee(value === '__unassigned__' ? '' : value)}
                   >
-                    <option value="">待分配</option>
-                    {members.map((member) => (
-                      <option key={member.id} value={member.id}>
-                        {member.name}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      aria-label="新任务负责人"
+                      size="xs"
+                      density="compact"
+                      className="h-7 min-w-20 gap-1 rounded-md border-border/70 bg-background/70 px-2 py-0 text-[11px] text-foreground shadow-none dark:bg-background/70"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent position="popper" className="min-w-32">
+                      <SelectItem value="__unassigned__">待分配</SelectItem>
+                      {members.map((member) => (
+                        <SelectItem key={member.id} value={member.id}>
+                          {member.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
                     权重
                     <input

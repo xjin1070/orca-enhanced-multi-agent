@@ -143,6 +143,15 @@ export const emptyNativeChatContextMenuActions: Omit<NativeChatContextMenuAction
   onClosePane: () => {}
 }
 
+/** File cards and other owned menus mark themselves so the chat capture handler steps aside. */
+export const NATIVE_CHAT_CONTEXT_MENU_IGNORE_ATTRIBUTE = 'data-native-chat-context-menu-ignore'
+export function nativeChatContextMenuOwnedByTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest(`[${NATIVE_CHAT_CONTEXT_MENU_IGNORE_ATTRIBUTE}]`) !== null
+  )
+}
+
 export function useNativeChatContextMenu({
   rootRef,
   composerRef,
@@ -198,6 +207,8 @@ export function useNativeChatContextMenu({
 
   const onContextMenuCapture = useCallback(
     (event: React.MouseEvent<HTMLElement>) => {
+      // A file card or another nested owner opens its own native menu; do not replace it with chat actions.
+      if (nativeChatContextMenuOwnedByTarget(event.target)) return
       event.stopPropagation()
       if (opensNativeEditableMenu(event.target)) {
         // A cancelled event opens no native menu that could consume the hint.
