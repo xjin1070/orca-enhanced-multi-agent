@@ -79,7 +79,7 @@ try {
       if ($LASTEXITCODE -ne 0) { throw "Cached Bun runtime failed to start ($LASTEXITCODE)." }
     } else { Step "install Bun binary" { node (Join-Path $repo "node_modules\bun\install.js") } }
     Step "build:cli" { pnpm --dir $repo run build:cli }
-    Step "desktop build" { node (Join-Path $repo "config\scripts\desktop-build\execution\run-electron-vite-build.mjs") }
+    Step "desktop build" { Push-Location $repo; try { node (Join-Path $repo "config\scripts\desktop-build\execution\run-electron-vite-build.mjs") } finally { Pop-Location } }
     Step "collaboration tests" { pnpm --dir $repo exec vitest run --config config/vitest.config.ts src/main/runtime/rpc/methods/bot-group-collaboration.test.ts src/renderer/src/components/bots/BotGroupTaskPool.test.tsx src/renderer/src/components/bots/bot-output-files.test.ts src/renderer/src/components/bots/BotGroupProgressBoard.test.tsx src/renderer/src/components/bots/bot-group-workflow.test.tsx }
     $manifestPath = Join-Path $out ("manifest-" + $UpstreamTag + ".json")
     @{ upstreamTag = $UpstreamTag; packageVersion = $package.version; source = "mapped committed source archive"; sourceCommit = $archiveCommit; snapshotCommit = $snapshotCommit; sandboxed = $true; createdAt = (Get-Date).ToString("o") } | ConvertTo-Json | Set-Content -Encoding UTF8 $manifestPath
