@@ -14,9 +14,9 @@
 
 **入口：<a href="https://github.com/xjin1070/orca-enhanced-multi-agent/releases/latest">Orca-增强版-多agent协作 Releases</a>**
 
-- `Orca-Enhanced-v1.4.322-win-x64-portable.zip`：干净便携版，解压后运行 `Start-Orca-Enhanced.cmd`。启动器提供私有 profile 和独立的「Orca 协作版」身份。
-- `Orca-Enhanced-Setup-v1.4.322.exe`：原生 NSIS 安装器，按用户安装到 `%LOCALAPPDATA%\Programs\Orca-Enhanced`，无需管理员权限。未签名，Windows 可能提示未知发布者。
-- 每个资产附带 `.sha256` 校验文件。
+> **v1.4.322 当前为源码发布。** Windows x64 便携包与 NSIS 安装器已在本机构建并通过基础验证，但 GitHub 大文件上传上传未完成，暂未作为 Release 资产在线。请使用源码构建，或等待资产上传完成。
+
+构建目标名称：`Orca-Enhanced-v1.4.322-win-x64-portable.zip`、`Orca-Enhanced-Setup-v1.4.322.exe`。
 - 协作版与官方 Orca 可以并存：原版显示 `Orca`，协作版显示 `Orca 协作版`，使用独立 profile、窗口标题与 AppUserModelId。
 
 ## 增强内容
