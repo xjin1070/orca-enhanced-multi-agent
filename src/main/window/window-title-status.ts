@@ -60,10 +60,14 @@ export function notifyWindowTitleAgentStatusEvent(
 export const clearWindowTitleAgentStatus = (paneKey: string): void =>
   activeCoordinator?.clearPaneStatus(paneKey)
 
+const appDisplayName = (): string => mainProcessState.devInstanceIdentity?.name ?? 'Orca'
 const formatFullWindowBaseTitle = (windowKey: string, ownedTitle: string): string =>
   windowKey === MAIN_WINDOW_KEY || !ownedTitle || ownedTitle === windowKey
-    ? 'Orca'
-    : translateMain('menu.windowTitleFormat', '{{title}} — Orca', { title: ownedTitle })
+    ? appDisplayName()
+    : translateMain('menu.windowTitleFormat', '{{title}} — Orca', { title: ownedTitle }).replace(
+        /Orca$/,
+        appDisplayName()
+      )
 
 export type WindowTitleSource = {
   describeWindowTitle(windowKey: string): string
@@ -89,7 +93,7 @@ export function installWindowTitleCoordinator(source: WindowTitleSource): {
     getBaseTitle: (windowKey) =>
       formatFullWindowBaseTitle(windowKey, source.describeWindowTitle(windowKey)),
     getAllBaseTitles: () => {
-      const titles = new Map<string, string>([[MAIN_WINDOW_KEY, 'Orca']])
+      const titles = new Map<string, string>([[MAIN_WINDOW_KEY, appDisplayName()]])
       for (const [windowKey, ownedTitle] of source.describeAllWindowTitles()) {
         titles.set(windowKey, formatFullWindowBaseTitle(windowKey, ownedTitle))
       }

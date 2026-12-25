@@ -4,6 +4,8 @@ import type { AppIdentity } from '../../../shared/app-lifecycle/identity/app-ide
 
 const BASE_APP_NAME = 'Orca'
 const BASE_APP_USER_MODEL_ID = 'com.stablyai.orca'
+const COLLAB_APP_NAME = 'Orca 协作版'
+const COLLAB_APP_USER_MODEL_ID = 'com.stablyai.orca.collaboration'
 const MAX_LABEL_LENGTH = 80
 
 export type DevInstanceIdentity = AppIdentity & {
@@ -52,19 +54,23 @@ function createDevAppUserModelId(identityKey: string | null): string {
 
 export function getDevInstanceIdentity(
   isDev: boolean,
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  argv: readonly string[] = process.argv
 ): DevInstanceIdentity {
   if (!isDev) {
+    const collaboration =
+      argv.includes('--orca-collab-identity') || env.ORCA_COLLAB_IDENTITY === '1'
     return {
-      name: BASE_APP_NAME,
-      appName: BASE_APP_NAME,
+      name: collaboration ? COLLAB_APP_NAME : BASE_APP_NAME,
+      // On Windows the app name drives tray, taskbar and notification identity. Keep packaged macOS keys stable.
+      appName: collaboration && process.platform === 'win32' ? COLLAB_APP_NAME : BASE_APP_NAME,
       isDev: false,
       devLabel: null,
       devBranch: null,
       devWorktreeName: null,
       devRepoRoot: null,
       dockBadgeLabel: null,
-      appUserModelId: BASE_APP_USER_MODEL_ID
+      appUserModelId: collaboration ? COLLAB_APP_USER_MODEL_ID : BASE_APP_USER_MODEL_ID
     }
   }
 
