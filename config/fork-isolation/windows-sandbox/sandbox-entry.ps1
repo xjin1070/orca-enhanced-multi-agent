@@ -63,7 +63,13 @@ try {
     Step "build workspace packages" { node (Join-Path $repo "config\scripts\workspace-package-build\build-workspace-packages.mjs") }
     $bunDir = Join-Path $repo "node_modules\bun\bin"; New-Item -ItemType Directory -Force -Path $bunDir | Out-Null
     $cachedBun = Join-Path $ShareRoot "tools\bun-1.5.0-win-x64.exe"
-    if (Test-Path -LiteralPath $cachedBun) { Copy-Item -LiteralPath $cachedBun -Destination (Join-Path $bunDir "bun.exe") -Force; Copy-Item -LiteralPath $cachedBun -Destination (Join-Path $bunDir "bunx.exe") -Force } else { Step "install Bun binary" { node (Join-Path $repo "node_modules\bun\install.js") } }
+    if (Test-Path -LiteralPath $cachedBun) {
+      Copy-Item -LiteralPath $cachedBun -Destination (Join-Path $bunDir "bun.exe") -Force; Copy-Item -LiteralPath $cachedBun -Destination (Join-Path $bunDir "bunx.exe") -Force
+      # Warm the 160 MB binary once so the build's 2-second version probe does not time out on cold VM I/O.
+      Write-Host "Warm cached Bun runtime"
+      & (Join-Path $bunDir "bun.exe") --version | ForEach-Object { Write-Host $_ }
+      if ($LASTEXITCODE -ne 0) { throw "Cached Bun runtime failed to start ($LASTEXITCODE)." }
+    } else { Step "install Bun binary" { node (Join-Path $repo "node_modules\bun\install.js") } }
     Step "build:cli" { pnpm --dir $repo run build:cli }
     Step "desktop build" { node (Join-Path $repo "config\scripts\desktop-build\execution\run-electron-vite-build.mjs") }
     Step "collaboration tests" { pnpm --dir $repo exec vitest run --config config/vitest.config.ts src/main/runtime/rpc/methods/bot-group-collaboration.test.ts src/renderer/src/components/bots/BotGroupTaskPool.test.tsx src/renderer/src/components/bots/bot-output-files.test.ts src/renderer/src/components/bots/BotGroupProgressBoard.test.tsx src/renderer/src/components/bots/bot-group-workflow.test.tsx }
