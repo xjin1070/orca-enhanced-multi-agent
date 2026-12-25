@@ -33,5 +33,5 @@ if (-not (Test-Path -LiteralPath $sandboxExe)) {
   Write-Host "Windows Sandbox is not enabled. In an elevated PowerShell run config\fork-isolation\Enable-WindowsSandbox.ps1, restart Windows, then run this script again."
   return
 }
-if ($Launch) { Start-Process -FilePath $sandboxExe -ArgumentList (""" + $ConfigPath + """); Write-Host "Disposable sandbox started. Host desktop Orca instances are not used by the build." }
+if ($Launch) { Start-Process -FilePath $ConfigPath; Write-Host "Disposable sandbox started. Host desktop Orca instances are not used by the build." }
 else { Write-Host "Ready. Double-click $ConfigPath or rerun with -Launch." }
