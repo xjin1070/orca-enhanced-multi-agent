@@ -3,6 +3,7 @@ import type { BotWorkListResult } from '../../../../shared/bots/bot-work-list'
 import type { Bot } from '../../../../shared/bot-types'
 import { BotWorkForget, BotWorkList } from '../../../../shared/rpc-contract/bots-work-params'
 import { botOfSession } from '../../../bots/bot-session-tabs'
+import { appendBotGroupTaskReport } from '../../../bots/bot-group-task-report'
 import { runtimeBotGroups } from '../../../bots/bot-group-runtime'
 import {
   BotGroupBotAnnouncementAck,
@@ -98,16 +99,30 @@ export const BOT_WORK_METHODS = [
           'Subtask creation must run from a collaboration group member session.'
         )
       const bot = botOf({ callerSessionId: params.callerSessionId }, context)
-      const room = runtimeBotGroups(context.runtime).store.memberOf(caller)
+      const groups = runtimeBotGroups(context.runtime)
+      const room = groups.store.memberOf(caller)
       if (!room || room.member.botId !== bot.id)
         throw new InvalidArgumentError('This session is not a member of that Bot group.')
-      return createBotSubtask(
+      const created = createBotSubtask(
         context.runtime,
         room.group.id,
         bot.id,
         room.group.members.map((member) => member.botId),
         params
       )
+      const assignee = created.task.assigneeBotId
+        ? groups.runtime.bots.list().find((entry) => entry.id === created.task.assigneeBotId)
+        : null
+      appendBotGroupTaskReport({
+        groups,
+        group: room.group,
+        bot,
+        sessionId: room.member.sessionId,
+        task: created.task,
+        kind: 'assigned',
+        assigneeName: assignee?.name ?? null
+      })
+      return created
     }
   }),
   defineMethod({
@@ -122,18 +137,29 @@ export const BOT_WORK_METHODS = [
           'Task pool commands must run from a collaboration group member session.'
         )
       const bot = botOf({ callerSessionId: params.callerSessionId }, context)
-      const room = runtimeBotGroups(context.runtime).store.memberOf(caller)
+      const groups = runtimeBotGroups(context.runtime)
+      const room = groups.store.memberOf(caller)
       if (!room || room.member.botId !== bot.id)
         throw new InvalidArgumentError('This session is not a member of that Bot group.')
-      return {
-        snapshot: atomicClaimTask(
-          context.runtime,
-          room.group.id,
-          bot.id,
-          params.taskId,
-          params.expectedRevision
-        )
+      const snapshot = atomicClaimTask(
+        context.runtime,
+        room.group.id,
+        bot.id,
+        params.taskId,
+        params.expectedRevision
+      )
+      const claimed = snapshot.tasks.find((task) => task.id === params.taskId)
+      if (claimed) {
+        appendBotGroupTaskReport({
+          groups,
+          group: room.group,
+          bot,
+          sessionId: room.member.sessionId,
+          task: claimed,
+          kind: 'progress'
+        })
       }
+      return { snapshot }
     }
   }),
   defineMethod({
@@ -148,7 +174,8 @@ export const BOT_WORK_METHODS = [
           'Task pool commands must run from a collaboration group member session.'
         )
       const bot = botOf({ callerSessionId: params.callerSessionId }, context)
-      const room = runtimeBotGroups(context.runtime).store.memberOf(caller)
+      const groups = runtimeBotGroups(context.runtime)
+      const room = groups.store.memberOf(caller)
       if (!room || room.member.botId !== bot.id)
         throw new InvalidArgumentError('This session is not a member of that Bot group.')
       const before = readCollaboration(context.runtime, room.group.id)
@@ -166,14 +193,24 @@ export const BOT_WORK_METHODS = [
         throw new InvalidArgumentError(
           'Bots submit completed work as review; only the owner can accept it.'
         )
-      return {
-        snapshot: updateTask(context.runtime, {
-          groupId: room.group.id,
-          taskId: params.taskId,
-          expectedRevision: params.expectedRevision,
-          patch: params.patch
+      const snapshot = updateTask(context.runtime, {
+        groupId: room.group.id,
+        taskId: params.taskId,
+        expectedRevision: params.expectedRevision,
+        patch: params.patch
+      })
+      const updated = snapshot.tasks.find((task) => task.id === params.taskId)
+      if (updated) {
+        appendBotGroupTaskReport({
+          groups,
+          group: room.group,
+          bot,
+          sessionId: room.member.sessionId,
+          task: updated,
+          kind: 'progress'
         })
       }
+      return { snapshot }
     }
   }),
   defineMethod({
