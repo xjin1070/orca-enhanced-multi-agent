@@ -25,16 +25,14 @@ try {
     if (Test-Path -LiteralPath $cachedNode) { Copy-Item -LiteralPath $cachedNode -Destination $zip -Force } else { Download "https://nodejs.org/dist/v24.14.0/node-v24.14.0-win-x64.zip" $zip }
     Expand-Archive -LiteralPath $zip -DestinationPath $tools -Force; Remove-Item $zip -Force
   }
-  # Git is only required for the network/bundle fallback; archive builds skip MinGit entirely.
+  # Git from host-prepared cache. Archive builds need it for the CLI build-identity rev-parse check.
   $sourceZip = Join-Path $ShareRoot "input\orca-source.zip"
-  if (-not (Test-Path -LiteralPath $sourceZip)) {
-    $gitDir = Join-Path $tools "git"
-    if (-not (Test-Path (Join-Path $gitDir "cmd\git.exe"))) {
-      $zip = Join-Path $tools "mingit.zip"
-      $cachedGit = Join-Path $ShareRoot "tools\MinGit-2.56.1.2-64-bit.zip"
-      if (Test-Path -LiteralPath $cachedGit) { Copy-Item -LiteralPath $cachedGit -Destination $zip -Force } else { Download "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip" $zip }
-      New-Item -ItemType Directory -Force -Path $gitDir | Out-Null; Expand-Archive -LiteralPath $zip -DestinationPath $gitDir -Force; Remove-Item $zip -Force
-    }
+  $gitDir = Join-Path $tools "git"
+  if (-not (Test-Path (Join-Path $gitDir "cmd\git.exe"))) {
+    $zip = Join-Path $tools "mingit.zip"
+    $cachedGit = Join-Path $ShareRoot "tools\MinGit-2.56.1.2-64-bit.zip"
+    if (Test-Path -LiteralPath $cachedGit) { Copy-Item -LiteralPath $cachedGit -Destination $zip -Force } else { Download "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip" $zip }
+    New-Item -ItemType Directory -Force -Path $gitDir | Out-Null; Expand-Archive -LiteralPath $zip -DestinationPath $gitDir -Force; Remove-Item $zip -Force
   }
   $env:Path = "$nodeDir;$gitDir\cmd;" + $env:Path
   $env:ELECTRON_RUN_AS_NODE = ""
@@ -58,6 +56,16 @@ try {
     New-Item -ItemType Directory -Force -Path $repo | Out-Null
     Expand-Archive -LiteralPath $sourceZip -DestinationPath $repo -Force
     $package = Get-Content -Raw (Join-Path $repo "package.json") | ConvertFrom-Json
+    $sourceCommitPath = Join-Path $ShareRoot "input\orca-source.commit"
+    $archiveCommit = if (Test-Path -LiteralPath $sourceCommitPath) { (Get-Content -Raw $sourceCommitPath).Trim() } else { "unknown" }
+    # Materialize a real local git snapshot so CLI build identity can resolve a full HEAD hash.
+    $savedGitEA = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    & git -C $repo init -q; if ($LASTEXITCODE -ne 0) { throw "git init failed" }
+    & git -C $repo config user.email "sandbox@localhost"; & git -C $repo config user.name "Orca Sandbox"
+    & git -C $repo add -A; if ($LASTEXITCODE -ne 0) { throw "git add snapshot failed" }
+    & git -C $repo commit -q -m "Sandbox snapshot of $archiveCommit"; if ($LASTEXITCODE -ne 0) { throw "git snapshot commit failed" }
+    $snapshotCommit = (& git -C $repo rev-parse HEAD).Trim(); $ErrorActionPreference = $savedGitEA
+    Write-Host "Sandbox git snapshot: $snapshotCommit (source archive $archiveCommit)"
     # Disposable sandbox has no Visual Studio C++ build tools; skip native postinstall and run the JS-only build prerequisites explicitly.
     Step "pnpm install --frozen-lockfile --ignore-scripts" { pnpm --dir $repo install --frozen-lockfile --ignore-scripts }
     Step "build workspace packages" { node (Join-Path $repo "config\scripts\workspace-package-build\build-workspace-packages.mjs") }
@@ -74,7 +82,7 @@ try {
     Step "desktop build" { node (Join-Path $repo "config\scripts\desktop-build\execution\run-electron-vite-build.mjs") }
     Step "collaboration tests" { pnpm --dir $repo exec vitest run --config config/vitest.config.ts src/main/runtime/rpc/methods/bot-group-collaboration.test.ts src/renderer/src/components/bots/BotGroupTaskPool.test.tsx src/renderer/src/components/bots/bot-output-files.test.ts src/renderer/src/components/bots/BotGroupProgressBoard.test.tsx src/renderer/src/components/bots/bot-group-workflow.test.tsx }
     $manifestPath = Join-Path $out ("manifest-" + $UpstreamTag + ".json")
-    @{ upstreamTag = $UpstreamTag; packageVersion = $package.version; source = "mapped committed source archive"; sandboxed = $true; createdAt = (Get-Date).ToString("o") } | ConvertTo-Json | Set-Content -Encoding UTF8 $manifestPath
+    @{ upstreamTag = $UpstreamTag; packageVersion = $package.version; source = "mapped committed source archive"; sourceCommit = $archiveCommit; snapshotCommit = $snapshotCommit; sandboxed = $true; createdAt = (Get-Date).ToString("o") } | ConvertTo-Json | Set-Content -Encoding UTF8 $manifestPath
   } else {
     if (-not (Test-Path $repo)) {
       $bundle = Join-Path $ShareRoot "input\orca-source.bundle"
