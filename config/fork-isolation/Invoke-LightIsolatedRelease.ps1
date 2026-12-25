@@ -33,7 +33,8 @@ if ($PlanOnly) {
   return
 }
 New-Item -ItemType Directory -Force -Path (Split-Path $worktree -Parent), $logs | Out-Null
-Run "git" @("-C", $Repo, "fetch", "upstream", "refs/tags/$UpstreamTag`:refs/tags/$UpstreamTag")
+& git -C $Repo rev-parse --verify --quiet "refs/tags/$UpstreamTag" | Out-Null
+if ($LASTEXITCODE -ne 0) { Run "git" @("-C", $Repo, "fetch", "upstream", "refs/tags/$UpstreamTag`:refs/tags/$UpstreamTag") }
 Run "git" @("-C", $Repo, "worktree", "add", "-b", $branch, $worktree, $ForkRef)
 function RunGitShow([string]$Spec) {
   $out = & git -C $worktree show $Spec

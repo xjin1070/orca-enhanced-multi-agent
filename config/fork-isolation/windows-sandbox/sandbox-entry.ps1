@@ -37,25 +37,56 @@ try {
   & (Join-Path $nodeDir "npm.cmd") install --global pnpm@12.18.0 --no-audit --no-fund
   if ($LASTEXITCODE -ne 0) { throw "pnpm bootstrap failed." }
   $env:Path = "$npmPrefix;" + $env:Path
-  $repo = Join-Path $work "orca-enhanced-multi-agent"
-  if (-not (Test-Path $repo)) {
-    $cloned = $false
-    for ($attempt = 1; $attempt -le 3 -and -not $cloned; $attempt += 1) {
-      if (Test-Path $repo) { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
-      Write-Host "Clone fork attempt $attempt/3"
-      # Git writes normal progress to stderr; temporarily allow native stderr without terminating the retry loop.
-      $savedErrorAction = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-      & git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 clone --branch poc/bot-group-enhanced --single-branch https://github.com/xjin1070/orca-enhanced-multi-agent.git $repo 2>&1 | ForEach-Object { Write-Host $_ }
-      $cloneExit = $LASTEXITCODE; $ErrorActionPreference = $savedErrorAction
-      if ($cloneExit -eq 0) { $cloned = $true } else { Start-Sleep -Seconds (5 * $attempt) }
-    }
-    if (-not $cloned) { throw "Fork clone failed after 3 attempts." }
+  function Step([string]$Name, [scriptblock]$Command) {
+    Write-Host "STEP $Name"
+    $saved = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    & $Command 2>&1 | ForEach-Object { Write-Host $_ }
+    $code = $LASTEXITCODE; $ErrorActionPreference = $saved
+    if ($code -ne 0) { throw "$Name failed ($code)" }
   }
-  $isolation = Join-Path $work "isolation"
-  & (Join-Path $ShareRoot "scripts\Invoke-LightIsolatedRelease.ps1") -UpstreamTag $UpstreamTag -Repo $repo -IsolationRoot $isolation -ForkRef "poc/bot-group-enhanced" -RemoveAfter
-  if (-not $?) { throw "Isolated build script failed." }
-  $manifest = Get-ChildItem (Join-Path $isolation "artifacts") -Recurse -Filter manifest.json | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-  if ($manifest) { Copy-Item $manifest.FullName (Join-Path $out ("manifest-" + $UpstreamTag + ".json")) -Force }
+  $repo = Join-Path $work "orca-enhanced-multi-agent"
+  $sourceZip = Join-Path $ShareRoot "input\orca-source.zip"
+  $manifestPath = $null
+  if (Test-Path -LiteralPath $sourceZip) {
+    Write-Host "Extracting mapped committed source archive (GitHub clone not required)."
+    New-Item -ItemType Directory -Force -Path $repo | Out-Null
+    Expand-Archive -LiteralPath $sourceZip -DestinationPath $repo -Force
+    $package = Get-Content -Raw (Join-Path $repo "package.json") | ConvertFrom-Json
+    Step "pnpm install --frozen-lockfile" { pnpm --dir $repo install --frozen-lockfile }
+    Step "build:cli" { pnpm --dir $repo run build:cli }
+    Step "desktop build" { node (Join-Path $repo "config\scripts\desktop-build\execution\run-electron-vite-build.mjs") }
+    Step "collaboration tests" { pnpm --dir $repo exec vitest run --config config/vitest.config.ts src/main/runtime/rpc/methods/bot-group-collaboration.test.ts src/renderer/src/components/bots/BotGroupTaskPool.test.tsx src/renderer/src/components/bots/bot-output-files.test.ts src/renderer/src/components/bots/BotGroupProgressBoard.test.tsx src/renderer/src/components/bots/bot-group-workflow.test.tsx }
+    $manifestPath = Join-Path $out ("manifest-" + $UpstreamTag + ".json")
+    @{ upstreamTag = $UpstreamTag; packageVersion = $package.version; source = "mapped committed source archive"; sandboxed = $true; createdAt = (Get-Date).ToString("o") } | ConvertTo-Json | Set-Content -Encoding UTF8 $manifestPath
+  } else {
+    if (-not (Test-Path $repo)) {
+      $bundle = Join-Path $ShareRoot "input\orca-source.bundle"
+      if (Test-Path -LiteralPath $bundle) {
+        Write-Host "Cloning fork from mapped source bundle."
+        & git clone --branch poc/bot-group-enhanced $bundle $repo 2>&1 | ForEach-Object { Write-Host $_ }
+        if ($LASTEXITCODE -ne 0) { throw "Bundle clone failed ($LASTEXITCODE)." }
+      } else {
+        $cloned = $false
+        for ($attempt = 1; $attempt -le 3 -and -not $cloned; $attempt += 1) {
+          if (Test-Path $repo) { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
+          Write-Host "Clone fork attempt $attempt/3"
+          $savedErrorAction = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+          & git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 clone --branch poc/bot-group-enhanced --single-branch https://github.com/xjin1070/orca-enhanced-multi-agent.git $repo 2>&1 | ForEach-Object { Write-Host $_ }
+          $cloneExit = $LASTEXITCODE; $ErrorActionPreference = $savedErrorAction
+          if ($cloneExit -eq 0) { $cloned = $true } else { Start-Sleep -Seconds (5 * $attempt) }
+        }
+        if (-not $cloned) { throw "Fork clone failed after 3 attempts." }
+      }
+    }
+    & git -C $repo remote get-url upstream 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { & git -C $repo remote add upstream https://github.com/stablyai/orca.git }
+    $isolation = Join-Path $work "isolation"
+    & (Join-Path $ShareRoot "scripts\Invoke-LightIsolatedRelease.ps1") -UpstreamTag $UpstreamTag -Repo $repo -IsolationRoot $isolation -ForkRef "poc/bot-group-enhanced" -RemoveAfter
+    if (-not $?) { throw "Isolated build script failed." }
+    $manifest = Get-ChildItem (Join-Path $isolation "artifacts") -Recurse -Filter manifest.json | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($manifest) { $manifestPath = $manifest.FullName }
+  }
+  if ($manifestPath) { Copy-Item $manifestPath (Join-Path $out ("manifest-" + $UpstreamTag + ".json")) -Force }
   # Optional disposable GUI/installer smoke: candidate installer supplied by host in share\input.
   $installer = Get-ChildItem (Join-Path $ShareRoot "input") -Filter "Orca-Enhanced-Setup-*.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if ($installer) {
