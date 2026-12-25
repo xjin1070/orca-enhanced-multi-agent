@@ -115,22 +115,36 @@ try {
     $manifestDest = Join-Path $out ("manifest-" + $UpstreamTag + ".json")
     if ([IO.Path]::GetFullPath($manifestPath) -ne [IO.Path]::GetFullPath($manifestDest)) { Copy-Item $manifestPath $manifestDest -Force }
   }
-  # Optional disposable GUI/installer smoke: candidate installer supplied by host in share\input.
+  # Core isolated build and regression tests succeeded; persist this before optional GUI smoke.
+  "SANDBOX_BUILD_OK $UpstreamTag" | Set-Content -Encoding UTF8 (Join-Path $out ("result-" + $UpstreamTag + ".txt"))
+  # Optional disposable installer/GUI smoke, bounded so a silent installer prompt cannot hang the sandbox.
+  $smokeResult = "not-run"
   $installer = Get-ChildItem (Join-Path $ShareRoot "input") -Filter "Orca-Enhanced-Setup-*.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if ($installer) {
-    Write-Host "Testing installer inside disposable sandbox: $($installer.Name)"
-    $setup = Start-Process -FilePath $installer.FullName -ArgumentList "/S" -PassThru -Wait; if ($setup.ExitCode -ne 0) { throw "Installer exit $($setup.ExitCode)" }
-    $installed = Join-Path $env:LOCALAPPDATA "Programs\Orca-Enhanced\Orca.exe"
-    if (-not (Test-Path -LiteralPath $installed)) { throw "Installed Orca.exe missing." }
-    $profile = Join-Path $work "smoke-profile"
-    $app = Start-Process -FilePath $installed -ArgumentList "--user-data-dir=$profile","--orca-collab-identity","--orca-background-open" -PassThru; Start-Sleep -Seconds 18
-    $main = Get-Process -Name Orca -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-    if (-not $main) { throw "Installed app did not create a window." }
-    Write-Host ("GUI_SMOKE title=" + $main.MainWindowTitle + " responding=" + $main.Responding)
-    if (-not $main.Responding) { throw "Installed app window is not responding." }
-    Get-Process -Name Orca -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:LOCALAPPDATA\Programs\Orca-Enhanced\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+    try {
+      $localInstaller = Join-Path $work $installer.Name
+      Write-Host "Copying candidate installer into disposable VM: $($installer.Name)"
+      Copy-Item -LiteralPath $installer.FullName -Destination $localInstaller -Force
+      Write-Host "Testing installer inside disposable sandbox: $($installer.Name)"
+      $setup = Start-Process -FilePath $localInstaller -ArgumentList "/S" -PassThru
+      if (-not $setup.WaitForExit(180000)) { & taskkill.exe /PID $setup.Id /T /F | Out-Null; throw "installer did not exit within 180 seconds" }
+      if ($setup.ExitCode -ne 0) { throw "Installer exit $($setup.ExitCode)" }
+      $installed = Join-Path $env:LOCALAPPDATA "Programs\Orca-Enhanced\Orca.exe"
+      if (-not (Test-Path -LiteralPath $installed)) { throw "Installed Orca.exe missing." }
+      $profile = Join-Path $work "smoke-profile"
+      $app = Start-Process -FilePath $installed -ArgumentList "--user-data-dir=$profile","--orca-collab-identity","--orca-background-open" -PassThru; Start-Sleep -Seconds 18
+      $main = Get-Process -Name Orca -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+      if (-not $main) { throw "Installed app did not create a window." }
+      if (-not $main.Responding) { throw "Installed app window is not responding." }
+      $smokeResult = "GUI_SMOKE_OK title=$($main.MainWindowTitle) responding=$($main.Responding)"
+      Write-Host $smokeResult
+      Get-Process -Name Orca -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:LOCALAPPDATA\Programs\Orca-Enhanced\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+    } catch {
+      $smokeResult = "GUI_SMOKE_FAILED $($_.Exception.Message)"
+      Write-Host $smokeResult
+    }
   }
-  "SANDBOX_BUILD_OK $UpstreamTag" | Set-Content -Encoding UTF8 (Join-Path $out ("result-" + $UpstreamTag + ".txt"))
+  $smokeResult | Set-Content -Encoding UTF8 (Join-Path $out ("gui-smoke-" + $UpstreamTag + ".txt"))
   Start-Process shutdown.exe -ArgumentList "/s /t 8 /f" -WindowStyle Hidden -ErrorAction SilentlyContinue
 } catch {
   "SANDBOX_BUILD_FAILED $UpstreamTag : $($_.Exception.Message)" | Set-Content -Encoding UTF8 (Join-Path $out ("result-" + $UpstreamTag + ".txt"))
