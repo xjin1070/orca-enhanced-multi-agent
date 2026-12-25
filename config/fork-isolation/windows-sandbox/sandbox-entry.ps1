@@ -43,8 +43,11 @@ try {
     for ($attempt = 1; $attempt -le 3 -and -not $cloned; $attempt += 1) {
       if (Test-Path $repo) { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
       Write-Host "Clone fork attempt $attempt/3"
+      # Git writes normal progress to stderr; temporarily allow native stderr without terminating the retry loop.
+      $savedErrorAction = $ErrorActionPreference; $ErrorActionPreference = "Continue"
       & git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 clone --branch poc/bot-group-enhanced --single-branch https://github.com/xjin1070/orca-enhanced-multi-agent.git $repo 2>&1 | ForEach-Object { Write-Host $_ }
-      if ($LASTEXITCODE -eq 0) { $cloned = $true } else { Start-Sleep -Seconds (5 * $attempt) }
+      $cloneExit = $LASTEXITCODE; $ErrorActionPreference = $savedErrorAction
+      if ($cloneExit -eq 0) { $cloned = $true } else { Start-Sleep -Seconds (5 * $attempt) }
     }
     if (-not $cloned) { throw "Fork clone failed after 3 attempts." }
   }
