@@ -22,13 +22,12 @@ try {
   if (-not (Test-Path (Join-Path $nodeDir "node.exe"))) {
     $zip = Join-Path $tools "node.zip"; Download "https://nodejs.org/dist/v24.14.0/node-v24.14.0-win-x64.zip" $zip; Expand-Archive -LiteralPath $zip -DestinationPath $tools -Force; Remove-Item $zip -Force
   }
-  # Git for Windows MinGit, resolved from the official latest release assets.
+  # Git for Windows MinGit: pinned official release asset (no GitHub API lookup needed).
   $gitDir = Join-Path $tools "git"
   if (-not (Test-Path (Join-Path $gitDir "cmd\git.exe"))) {
-    $release = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/git-for-windows/git/releases/latest" -Headers @{ "User-Agent" = "Orca-Isolation" } -TimeoutSec 120
-    $asset = $release.assets | Where-Object { $_.name -match "^MinGit-.*-64-bit\.zip$" } | Select-Object -First 1
-    if (-not $asset) { throw "No MinGit x64 zip found in latest Git for Windows release." }
-    $zip = Join-Path $tools "mingit.zip"; Download $asset.browser_download_url $zip; New-Item -ItemType Directory -Force -Path $gitDir | Out-Null; Expand-Archive -LiteralPath $zip -DestinationPath $gitDir -Force; Remove-Item $zip -Force
+    $zip = Join-Path $tools "mingit.zip"
+    Download "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip" $zip
+    New-Item -ItemType Directory -Force -Path $gitDir | Out-Null; Expand-Archive -LiteralPath $zip -DestinationPath $gitDir -Force; Remove-Item $zip -Force
   }
   $env:Path = "$nodeDir;$gitDir\cmd;" + $env:Path
   $env:ELECTRON_RUN_AS_NODE = ""
@@ -39,7 +38,16 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "pnpm bootstrap failed." }
   $env:Path = "$npmPrefix;" + $env:Path
   $repo = Join-Path $work "orca-enhanced-multi-agent"
-  if (-not (Test-Path $repo)) { git clone --branch poc/bot-group-enhanced https://github.com/xjin1070/orca-enhanced-multi-agent.git $repo; if ($LASTEXITCODE -ne 0) { throw "Fork clone failed." } }
+  if (-not (Test-Path $repo)) {
+    $cloned = $false
+    for ($attempt = 1; $attempt -le 3 -and -not $cloned; $attempt += 1) {
+      if (Test-Path $repo) { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
+      Write-Host "Clone fork attempt $attempt/3"
+      & git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 clone --branch poc/bot-group-enhanced --single-branch https://github.com/xjin1070/orca-enhanced-multi-agent.git $repo 2>&1 | ForEach-Object { Write-Host $_ }
+      if ($LASTEXITCODE -eq 0) { $cloned = $true } else { Start-Sleep -Seconds (5 * $attempt) }
+    }
+    if (-not $cloned) { throw "Fork clone failed after 3 attempts." }
+  }
   $isolation = Join-Path $work "isolation"
   & (Join-Path $ShareRoot "scripts\Invoke-LightIsolatedRelease.ps1") -UpstreamTag $UpstreamTag -Repo $repo -IsolationRoot $isolation -ForkRef "poc/bot-group-enhanced" -RemoveAfter
   if (-not $?) { throw "Isolated build script failed." }
