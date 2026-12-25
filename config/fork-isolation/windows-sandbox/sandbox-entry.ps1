@@ -17,17 +17,24 @@ try {
     & curl.exe --ssl-no-revoke --location --silent --show-error --fail --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 30 --speed-limit 2048 --speed-time 30 --max-time 900 --output $Dest $Url
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $Dest)) { throw "Download failed ($LASTEXITCODE): $Url" }
   }
-  # Node 24 portable runtime, matching package.json engines.
+  # Node 24 portable runtime, matching package.json engines. Prefer host-prepared cache in mapped share.
   $nodeDir = Join-Path $tools "node-v24.14.0-win-x64"
   if (-not (Test-Path (Join-Path $nodeDir "node.exe"))) {
-    $zip = Join-Path $tools "node.zip"; Download "https://nodejs.org/dist/v24.14.0/node-v24.14.0-win-x64.zip" $zip; Expand-Archive -LiteralPath $zip -DestinationPath $tools -Force; Remove-Item $zip -Force
+    $zip = Join-Path $tools "node.zip"
+    $cachedNode = Join-Path $ShareRoot "tools\node-v24.14.0-win-x64.zip"
+    if (Test-Path -LiteralPath $cachedNode) { Copy-Item -LiteralPath $cachedNode -Destination $zip -Force } else { Download "https://nodejs.org/dist/v24.14.0/node-v24.14.0-win-x64.zip" $zip }
+    Expand-Archive -LiteralPath $zip -DestinationPath $tools -Force; Remove-Item $zip -Force
   }
-  # Git for Windows MinGit: pinned official release asset (no GitHub API lookup needed).
-  $gitDir = Join-Path $tools "git"
-  if (-not (Test-Path (Join-Path $gitDir "cmd\git.exe"))) {
-    $zip = Join-Path $tools "mingit.zip"
-    Download "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip" $zip
-    New-Item -ItemType Directory -Force -Path $gitDir | Out-Null; Expand-Archive -LiteralPath $zip -DestinationPath $gitDir -Force; Remove-Item $zip -Force
+  # Git is only required for the network/bundle fallback; archive builds skip MinGit entirely.
+  $sourceZip = Join-Path $ShareRoot "input\orca-source.zip"
+  if (-not (Test-Path -LiteralPath $sourceZip)) {
+    $gitDir = Join-Path $tools "git"
+    if (-not (Test-Path (Join-Path $gitDir "cmd\git.exe"))) {
+      $zip = Join-Path $tools "mingit.zip"
+      $cachedGit = Join-Path $ShareRoot "tools\MinGit-2.56.1.2-64-bit.zip"
+      if (Test-Path -LiteralPath $cachedGit) { Copy-Item -LiteralPath $cachedGit -Destination $zip -Force } else { Download "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip" $zip }
+      New-Item -ItemType Directory -Force -Path $gitDir | Out-Null; Expand-Archive -LiteralPath $zip -DestinationPath $gitDir -Force; Remove-Item $zip -Force
+    }
   }
   $env:Path = "$nodeDir;$gitDir\cmd;" + $env:Path
   $env:ELECTRON_RUN_AS_NODE = ""
@@ -45,7 +52,6 @@ try {
     if ($code -ne 0) { throw "$Name failed ($code)" }
   }
   $repo = Join-Path $work "orca-enhanced-multi-agent"
-  $sourceZip = Join-Path $ShareRoot "input\orca-source.zip"
   $manifestPath = $null
   if (Test-Path -LiteralPath $sourceZip) {
     Write-Host "Extracting mapped committed source archive (GitHub clone not required)."
