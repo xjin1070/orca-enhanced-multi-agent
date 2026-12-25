@@ -257,6 +257,69 @@ export const BOT_COMMAND_SPECS: CommandSpec[] = [
     ]
   },
   {
+    path: ['bot', 'tasks'],
+    summary: 'List this group task pool: revisions, status, progress, assignee and parent task',
+    usage: 'orca bot tasks [--json]',
+    allowedFlags: [...GLOBAL_FLAGS],
+    notes: [
+      'Run from a group member chat. Read the latest revision here before claiming or updating a task.'
+    ]
+  },
+  {
+    path: ['bot', 'task', 'create'],
+    summary:
+      'Create a durable subtask under a task assigned to this Bot, optionally assigned to a group member',
+    usage:
+      'orca bot task create --parent <task-id> --title <title> [--description <text>] [--assignee <bot-name-or-id>] [--weight <0.1-100>] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'parent', 'title', 'description', 'assignee', 'weight'],
+    notes: [
+      'Only the Bot assigned to the parent coordination task may create subtasks.',
+      'Omitting --assignee leaves the subtask pending for voluntary claim; naming a group member assigns it immediately.'
+    ]
+  },
+  {
+    path: ['bot', 'task', 'claim'],
+    summary: 'Atomically claim a pending group task at the revision read from orca bot tasks',
+    usage: 'orca bot task claim --task <task-id> --revision <revision> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'task', 'revision'],
+    notes: ['Only one member can claim the same pending task at a given revision.']
+  },
+  {
+    path: ['bot', 'task', 'update'],
+    summary:
+      'Update this Bot’s assigned task status and reported progress with an optimistic revision check',
+    usage:
+      'orca bot task update --task <task-id> --revision <revision> [--status in_progress|blocked|review] [--progress <0-100>] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'task', 'revision', 'status', 'progress'],
+    notes: [
+      'Bots may move their own task to in_progress, blocked or review; final done acceptance belongs to the owner.',
+      'Parent coordination tasks derive progress from weighted children and reject manual --progress.'
+    ]
+  },
+  {
+    path: ['bot', 'announcement', 'ack'],
+    summary: 'Acknowledge the delivered version of this group’s announcement',
+    usage: 'orca bot announcement ack --version <version> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'version'],
+    notes: ['Pass the version from the delivered group announcement.']
+  },
+  {
+    path: ['bot', 'cards'],
+    summary: 'Read the public collaboration cards of this group’s members',
+    usage: 'orca bot cards [--json]',
+    allowedFlags: [...GLOBAL_FLAGS],
+    notes: [
+      'Cards contain only public specialties, responsibilities, skills and optional public directories.'
+    ]
+  },
+  {
+    path: ['bot', 'templates'],
+    summary: 'List the read-only shared prompt templates owned by this group',
+    usage: 'orca bot templates [--json]',
+    allowedFlags: [...GLOBAL_FLAGS],
+    notes: ['Only the owner edits group templates; group members read and reuse them.']
+  },
+  {
     path: ['bot', 'work', 'list'],
     hidden: true,
     summary: 'List the work a bot started: each worker, its state, PR link, age and source',

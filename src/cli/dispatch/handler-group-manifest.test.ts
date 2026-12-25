@@ -14,4 +14,19 @@ describe('CLI handler group manifest', () => {
       expect(exported.toSorted(), group.name).toEqual(group.keys.toSorted())
     }
   })
+
+  it('declares CLI command specs for every group collaboration Bot command', () => {
+    const declared = new Set(COMMAND_SPECS.map((spec) => spec.path.join(' ')))
+    for (const key of [
+      'bot tasks',
+      'bot task create',
+      'bot task claim',
+      'bot task update',
+      'bot announcement ack',
+      'bot cards',
+      'bot templates'
+    ]) {
+      expect(declared.has(key), key).toBe(true)
+    }
+  })
 })
