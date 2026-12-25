@@ -111,7 +111,10 @@ try {
     $manifest = Get-ChildItem (Join-Path $isolation "artifacts") -Recurse -Filter manifest.json | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($manifest) { $manifestPath = $manifest.FullName }
   }
-  if ($manifestPath) { Copy-Item $manifestPath (Join-Path $out ("manifest-" + $UpstreamTag + ".json")) -Force }
+  if ($manifestPath) {
+    $manifestDest = Join-Path $out ("manifest-" + $UpstreamTag + ".json")
+    if ([IO.Path]::GetFullPath($manifestPath) -ne [IO.Path]::GetFullPath($manifestDest)) { Copy-Item $manifestPath $manifestDest -Force }
+  }
   # Optional disposable GUI/installer smoke: candidate installer supplied by host in share\input.
   $installer = Get-ChildItem (Join-Path $ShareRoot "input") -Filter "Orca-Enhanced-Setup-*.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if ($installer) {
