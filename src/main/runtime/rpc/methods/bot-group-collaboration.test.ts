@@ -16,6 +16,8 @@ import {
   savePromptTemplate,
   deletePromptTemplate,
   createBotSubtask,
+  askTaskFollowUp,
+  recordTaskFollowUpDecision,
   deleteTask
 } from './bot-group-collaboration'
 
@@ -485,5 +487,48 @@ it('delivers a rollup task directly when no children were delegated and counts i
   })
   expect(snap.tasks[0]).toMatchObject({ status: 'done', progress: 100 })
   expect(snap.totalProgress).toBe(100)
+  db.close()
+})
+
+it('reopens a review task for an owner follow-up and records the assignee decision', () => {
+  const { db, runtime } = memoryRuntime()
+  let snap = createTask(runtime, { groupId, title: '交付物', assigneeBotId: 'worker' })
+  const task = snap.tasks[0]!
+  snap = updateTask(runtime, {
+    groupId,
+    taskId: task.id,
+    expectedRevision: 1,
+    patch: { status: 'in_progress', progress: 100 }
+  })
+  snap = updateTask(runtime, {
+    groupId,
+    taskId: task.id,
+    expectedRevision: snap.tasks[0]!.revision,
+    patch: { status: 'review', progress: 100 }
+  })
+  const asked = askTaskFollowUp(runtime, {
+    groupId,
+    taskId: task.id,
+    expectedRevision: snap.tasks[0]!.revision,
+    question: '为什么选择这个方案？是否可以考虑另一个方案？'
+  })
+  expect(asked.task).toMatchObject({
+    status: 'in_progress',
+    progress: 90,
+    followUp: { status: 'discussing', question: '为什么选择这个方案？是否可以考虑另一个方案？' }
+  })
+  const decided = recordTaskFollowUpDecision(runtime, {
+    groupId,
+    taskId: task.id,
+    expectedRevision: asked.task.revision,
+    decision: '采纳用户方案，补充兼容层与回归测试。'
+  })
+  expect(decided.task).toMatchObject({
+    status: 'review',
+    progress: 100,
+    followUp: { status: 'reported', decision: '采纳用户方案，补充兼容层与回归测试。' }
+  })
+  expect(decided.question).toContain('为什么选择这个方案')
+  expect(decided.leadBotId).toBeNull()
   db.close()
 })

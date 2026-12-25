@@ -38,6 +38,7 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
       'bot task create',
       'bot task claim',
       'bot task update',
+      'bot task follow-up',
       'bot announcement ack',
       'bot cards',
       'bot templates'

@@ -83,6 +83,9 @@ function TaskRow({
   const [description, setDescription] = useState(task.description)
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [askOpen, setAskOpen] = useState(false)
+  const [question, setQuestion] = useState('')
+  const [askPending, setAskPending] = useState(false)
   const busy = (promise: Promise<unknown>) =>
     void promise.then((result) => {
       if (result === null) setError('操作冲突或被拒绝，请刷新后重试。')
@@ -92,6 +95,23 @@ function TaskRow({
     busy(collaborationActions.updateTask(group, task.id, task.revision, patch))
   }
   const stop = () => busy(collaborationActions.stopTask(group, task.id, task.revision))
+  const sendFollowUp = (): void => {
+    const text = question.trim()
+    if (!text || askPending) return
+    setError(null)
+    setAskPending(true)
+    void collaborationActions
+      .askTaskFollowUp(group, task.id, task.revision, text)
+      .then((result) => {
+        if (result === null) {
+          setError('追加询问失败：任务可能已被更新，请刷新后重试。')
+          return
+        }
+        setQuestion('')
+        setAskOpen(false)
+      })
+      .finally(() => setAskPending(false))
+  }
   const assign = task.assigneeBotId
     ? members.find((member) => member.id === task.assigneeBotId)
     : undefined
@@ -269,6 +289,17 @@ function TaskRow({
             </button>
             <button
               type="button"
+              disabled={!task.assigneeBotId}
+              onClick={() => {
+                setError(null)
+                setAskOpen((value) => !value)
+              }}
+              className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-700 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-300"
+            >
+              追加询问
+            </button>
+            <button
+              type="button"
               onClick={() => update({ status: 'in_progress' })}
               className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/10"
             >
@@ -320,6 +351,55 @@ function TaskRow({
           {confirmDelete ? '确认删除' : '删除'}
         </button>
       </div>
+      {task.followUp ? (
+        <p
+          data-task-follow-up-status={task.followUp.status}
+          className={`mt-1.5 rounded-md border px-2 py-1 text-[10px] leading-4 ${
+            task.followUp.status === 'discussing'
+              ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+              : 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300'
+          }`}
+        >
+          {task.followUp.status === 'discussing'
+            ? `追加询问已发给 ${assign?.name ?? '负责人'}，等待其与用户讨论并提交决策。`
+            : `${assign?.name ?? '负责人'} 的决策已上报主 Agent，任务重新待验收。`}
+        </p>
+      ) : null}
+      {askOpen ? (
+        <div className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-2">
+          <textarea
+            aria-label={`追加询问 ${task.title}`}
+            value={question}
+            onChange={(event) => setQuestion(event.target.value)}
+            rows={3}
+            maxLength={10000}
+            placeholder={`向 ${assign?.name ?? '负责人'} 追问交付细节、设计取舍或修改意见…`}
+            className="w-full resize-y rounded-md border border-border/70 bg-background/80 px-2 py-1.5 text-[11px] text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-amber-500/60"
+          />
+          <div className="mt-1.5 flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!question.trim() || askPending}
+              onClick={sendFollowUp}
+              className="rounded-md bg-amber-500 px-2 py-1 text-[10px] font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-40"
+            >
+              {askPending ? '发送中…' : `发送给 ${assign?.name ?? '负责人'}`}
+            </button>
+            <button
+              type="button"
+              disabled={askPending}
+              onClick={() => {
+                setAskOpen(false)
+                setQuestion('')
+              }}
+              className="rounded-md px-2 py-1 text-[10px] text-muted-foreground hover:bg-foreground/10"
+            >
+              取消
+            </button>
+            <span className="ml-auto text-[9px] text-muted-foreground">负责人回复会出现在群聊</span>
+          </div>
+        </div>
+      ) : null}
       {error ? (
         <p role="alert" className="mt-1 text-[10px] text-rose-500">
           {error}

@@ -23,7 +23,9 @@ import {
   BotGroupTaskDelete,
   BotGroupPromptTemplateSave,
   BotGroupPromptTemplateDelete,
-  BotGroupBotTaskCreate
+  BotGroupBotTaskCreate,
+  BotGroupTaskFollowUpAsk,
+  BotGroupBotTaskFollowUpDecision
 } from '../../../../shared/bots/bot-group-collaboration'
 
 type Db = OrchestrationDb['db']
@@ -446,7 +448,8 @@ export function createBotSubtask(
     weight: input.weight,
     priority: input.priority
   })
-  const task = snapshot.tasks.at(-1)
+  const beforeIds = new Set(current.tasks.map((task) => task.id))
+  const task = snapshot.tasks.find((candidate) => !beforeIds.has(candidate.id))
   if (!task) throw new Error('创建子任务后未能读取任务记录。')
   return { snapshot, task }
 }
@@ -519,6 +522,83 @@ export function updateTask(
   if (existing.parentTaskId)
     recalculateRollupAncestors(db, input.groupId, existing.parentTaskId, now)
   return readCollaboration(runtime, input.groupId)
+}
+
+/** Owner reopens a review task to discuss an additional question with its assignee. */
+export function askTaskFollowUp(
+  runtime: unknown,
+  input: z.infer<typeof BotGroupTaskFollowUpAsk>
+): { snapshot: BotGroupCollaborationSnapshot; task: BotGroupTask; previousQuestion?: string } {
+  const current = readCollaboration(runtime, input.groupId)
+  const task = current.tasks.find((candidate) => candidate.id === input.taskId)
+  if (!task) throw new Error('任务不存在或已经删除。')
+  if (task.revision !== input.expectedRevision)
+    throw new Error('任务已被其他操作更新，请刷新后重试。')
+  if (task.status !== 'review') throw new Error('只有待验收的任务可以追加询问负责人。')
+  if (!task.assigneeBotId) throw new Error('该任务尚未指派负责人，无法追加询问。')
+  const now = Date.now()
+  const snapshot = updateTask(runtime, {
+    groupId: input.groupId,
+    taskId: task.id,
+    expectedRevision: task.revision,
+    patch: {
+      status: 'in_progress',
+      ...(task.progressMode === 'rollup' ? {} : { progress: Math.min(task.progress, 90) }),
+      followUp: { question: input.question.trim(), askedAt: now, status: 'discussing' }
+    } as BotGroupTaskPatch
+  })
+  return {
+    snapshot,
+    task: snapshot.tasks.find((candidate) => candidate.id === task.id)!,
+    previousQuestion: task.followUp?.question
+  }
+}
+
+/** Assignee records its decision and returns the task to the owner's review queue. */
+export function recordTaskFollowUpDecision(
+  runtime: unknown,
+  input: z.infer<typeof BotGroupBotTaskFollowUpDecision> & { groupId: string }
+): {
+  snapshot: BotGroupCollaborationSnapshot
+  task: BotGroupTask
+  question: string
+  leadBotId: string | null
+} {
+  const current = readCollaboration(runtime, input.groupId)
+  const task = current.tasks.find((candidate) => candidate.id === input.taskId)
+  if (!task) throw new Error('任务不存在或已经删除。')
+  if (task.revision !== input.expectedRevision)
+    throw new Error('任务已被其他操作更新，请刷新后重试。')
+  if (!task.followUp || task.followUp.status !== 'discussing')
+    throw new Error('该任务当前没有等待回复的验收追加询问。')
+  const parent = task.parentTaskId
+    ? current.tasks.find((entry) => entry.id === task.parentTaskId)
+    : undefined
+  const leadBotId =
+    parent?.assigneeBotId ?? (task.progressMode === 'rollup' ? task.assigneeBotId : null)
+  const now = Date.now()
+  const snapshot = updateTask(runtime, {
+    groupId: input.groupId,
+    taskId: task.id,
+    expectedRevision: task.revision,
+    patch: {
+      status: 'review',
+      ...(task.progressMode === 'rollup' ? {} : { progress: 100 }),
+      followUp: {
+        ...task.followUp,
+        status: 'reported',
+        decision: input.decision.trim(),
+        decidedAt: now,
+        ...(leadBotId ? { reportedToBotId: leadBotId } : {})
+      }
+    } as BotGroupTaskPatch
+  })
+  return {
+    snapshot,
+    task: snapshot.tasks.find((candidate) => candidate.id === task.id)!,
+    question: task.followUp.question,
+    leadBotId
+  }
 }
 
 /** Bot-authenticated atomic claim: pending → claimed only if the revision and status still match. */

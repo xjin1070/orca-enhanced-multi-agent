@@ -1,5 +1,5 @@
 import type { Bot } from '../../shared/bot-types'
-import type { BotGroup } from '../../shared/bots/bot-group'
+import type { BotGroup, BotGroupMessage } from '../../shared/bots/bot-group'
 import type { BotGroupTask } from '../../shared/bots/bot-group-collaboration'
 import type { BotGroupRuntime } from './bot-group-runtime'
 
@@ -80,4 +80,72 @@ export function appendBotGroupTaskReport(input: {
   })
   groups.changed(group.id)
   return true
+}
+
+export function formatBotGroupTaskDecisionReport(input: {
+  task: Pick<BotGroupTask, 'id' | 'title' | 'revision'>
+  botName: string
+  question: string
+  decision: string
+  leadName: string | null
+}): string {
+  const mention = input.leadName ? `@${input.leadName} ` : ''
+  return [
+    `${mention}〔追加询问 · 决策上报〕`,
+    `任务：${input.task.title}`,
+    `负责人：${input.botName}`,
+    `用户追加询问：${input.question}`,
+    `负责人决策：${input.decision}`,
+    input.leadName
+      ? `${input.leadName} 请据此跟进：判断是否需要安排新的子任务或调整原方案，并在群里同步结论。`
+      : '请主 Agent 据此跟进并同步结论。',
+    `任务 ID：${input.task.id} · revision ${input.task.revision}`
+  ].join('\n')
+}
+
+/** Append the assignee's decision as a bot-authored group reply that mentions the lead Agent. */
+export function appendBotGroupTaskDecisionReport(input: {
+  groups: BotGroupRuntime
+  group: BotGroup
+  bot: Bot
+  sessionId: string
+  task: BotGroupTask
+  question: string
+  decision: string
+  leadName: string | null
+}): BotGroupMessage {
+  const { groups, group, bot, sessionId, task, question, decision, leadName } = input
+  const reportKey = `task-decision:${task.id}:${task.revision}`
+  const text = formatBotGroupTaskDecisionReport({
+    task,
+    botName: bot.name,
+    question,
+    decision,
+    leadName
+  })
+  const stored = groups.store.append({
+    id: reportKey,
+    groupId: group.id,
+    author: { kind: 'bot', id: bot.id, name: bot.name },
+    fromReports: true,
+    text,
+    createdAt: Date.now(),
+    turns: [
+      {
+        operationId: reportKey,
+        botId: bot.id,
+        botName: bot.name,
+        avatar: bot.avatar,
+        ...(bot.avatarColor ? { avatarColor: bot.avatarColor } : {}),
+        ...(bot.avatarOutfit ? { avatarOutfit: bot.avatarOutfit } : {}),
+        agent: bot.agent,
+        sessionId,
+        reply: text,
+        outcome: 'success' as const,
+        durationMs: 0
+      }
+    ]
+  })
+  groups.changed(group.id)
+  return stored
 }

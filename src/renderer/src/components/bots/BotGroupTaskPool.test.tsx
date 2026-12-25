@@ -23,7 +23,8 @@ const pool = vi.hoisted(() => ({
   createTask: vi.fn(async () => ({})),
   updateTask: vi.fn(async () => ({})),
   stopTask: vi.fn(async () => ({})),
-  deleteTask: vi.fn(async () => ({}))
+  deleteTask: vi.fn(async () => ({})),
+  askTaskFollowUp: vi.fn(async () => ({}))
 }))
 vi.mock('./bot-group-collaboration-store', () => ({
   useBotGroupCollaboration: () => ({ snapshot: pool.snapshot, error: undefined }),
@@ -32,7 +33,8 @@ vi.mock('./bot-group-collaboration-store', () => ({
     createTask: pool.createTask,
     updateTask: pool.updateTask,
     stopTask: pool.stopTask,
-    deleteTask: pool.deleteTask
+    deleteTask: pool.deleteTask,
+    askTaskFollowUp: pool.askTaskFollowUp
   }
 }))
 
@@ -217,5 +219,44 @@ describe('BotGroupTaskPool docked panel', () => {
     expect(trigger.getAttribute('data-bot-task-pool-complete')).toBe('false')
     expect(panel.getAttribute('data-task-pool-completed')).toBe('false')
     expect(panel.querySelector('[data-task-pool-complete-badge]')).toBeNull()
+  })
+
+  it('lets the owner ask the responsible Agent a follow-up question during acceptance', async () => {
+    pool.askTaskFollowUp.mockResolvedValue({})
+    pool.snapshot.tasks = [
+      {
+        id: 'task-review',
+        groupId: 'g1',
+        revision: 7,
+        title: '交付设计说明',
+        description: '说明方案取舍',
+        status: 'review',
+        assigneeBotId: 'bot-codex',
+        progress: 100,
+        weight: 1,
+        priority: 'normal',
+        parentTaskId: 'task-parent',
+        createdAt: 100,
+        updatedAt: 200
+      }
+    ]
+    render(
+      <BotGroupTaskPool group={group} members={[{ id: 'bot-codex', name: 'Codex' }] as never} />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /任务池/ }))
+    expect(screen.getByRole('button', { name: '验收通过' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '追加询问' }))
+    fireEvent.change(screen.getByLabelText('追加询问 交付设计说明'), {
+      target: { value: '为什么选这个方案？' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: '发送给 Codex' }))
+    await waitFor(() =>
+      expect(pool.askTaskFollowUp).toHaveBeenCalledWith(
+        group,
+        'task-review',
+        7,
+        '为什么选这个方案？'
+      )
+    )
   })
 })

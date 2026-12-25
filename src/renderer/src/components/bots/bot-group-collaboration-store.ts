@@ -117,6 +117,8 @@ export const collaborationActions = {
     expectedRevision: number,
     patch: BotGroupTaskPatch
   ) => mutate(group, 'bots.groups.tasks.update', { taskId, expectedRevision, patch }),
+  askTaskFollowUp: (group: BotGroup, taskId: string, expectedRevision: number, question: string) =>
+    mutate(group, 'bots.groups.tasks.followUp', { taskId, expectedRevision, question }),
   stopTask: (group: BotGroup, taskId: string, expectedRevision: number) =>
     mutate(group, 'bots.groups.tasks.stop', { taskId, expectedRevision }),
   deleteTask: (group: BotGroup, taskId: string, expectedRevision: number) =>

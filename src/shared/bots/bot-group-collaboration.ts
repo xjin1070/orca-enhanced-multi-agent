@@ -11,6 +11,14 @@ export type BotGroupTaskStatus =
   | 'stopped'
   | 'failed'
   | 'canceled'
+export type BotGroupTaskFollowUp = {
+  question: string
+  askedAt: number
+  status: 'discussing' | 'reported'
+  decision?: string
+  decidedAt?: number
+  reportedToBotId?: string
+}
 export type BotGroupTask = {
   id: string
   groupId: string
@@ -27,6 +35,8 @@ export type BotGroupTask = {
   parentTaskId: string | null
   createdAt: number
   updatedAt: number
+  /** Most recent owner review question and the assignee's decision report. */
+  followUp?: BotGroupTaskFollowUp
   completedAt?: number
   stoppedAt?: number
 }
@@ -66,6 +76,7 @@ export type BotGroupTaskPatch = Partial<
     | 'weight'
     | 'priority'
     | 'parentTaskId'
+    | 'followUp'
   >
 >
 export type BotPublicCard = {
@@ -167,6 +178,23 @@ export const BotGroupTaskCreate = lazyZodSchema(() =>
 )
 export const BotGroupTaskUpdate = lazyZodSchema(() =>
   TaskId.extend({ expectedRevision: z.number().int().positive(), patch: TaskPatch })
+)
+/** Owner asks the assigned Agent a follow-up question instead of accepting a review task. */
+export const BotGroupTaskFollowUpAsk = lazyZodSchema(() =>
+  TaskId.extend({
+    expectedRevision: z.number().int().positive(),
+    question: z.string().trim().min(1).max(10_000)
+  })
+)
+/** Assignee reports its decision after discussing the follow-up with the owner. */
+export const BotGroupBotTaskFollowUpDecision = lazyZodSchema(() =>
+  z.object({
+    callerSessionId: z.string().min(1).optional(),
+    botId: z.string().min(1).optional(),
+    taskId: z.string().min(1),
+    expectedRevision: z.number().int().positive(),
+    decision: z.string().trim().min(1).max(20_000)
+  })
 )
 export const BotGroupBotTaskList = lazyZodSchema(() =>
   z.object({ callerSessionId: z.string().min(1).optional(), botId: z.string().min(1).optional() })

@@ -297,6 +297,18 @@ export const BOT_COMMAND_SPECS: CommandSpec[] = [
     ]
   },
   {
+    path: ['bot', 'task', 'follow-up'],
+    summary:
+      'Report the responsible Bot’s decision after discussing an owner review follow-up, waking the lead Agent',
+    usage:
+      'orca bot task follow-up --task <task-id> --revision <revision> --decision <decision-and-reasons> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'task', 'revision', 'decision'],
+    notes: [
+      'Run after the owner asks an acceptance follow-up on a task assigned to this Bot. The decision is recorded, posted as a visible group reply, and mentions the lead Agent so it can follow up or create new tasks.',
+      'Discuss missing information with the owner in the group first. This returns the task to review; only the owner accepts it as done.'
+    ]
+  },
+  {
     path: ['bot', 'announcement', 'ack'],
     summary: 'Acknowledge the delivered version of this group’s announcement',
     usage: 'orca bot announcement ack --version <version> [--json]',

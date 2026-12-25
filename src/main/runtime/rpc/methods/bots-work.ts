@@ -3,7 +3,11 @@ import type { BotWorkListResult } from '../../../../shared/bots/bot-work-list'
 import type { Bot } from '../../../../shared/bot-types'
 import { BotWorkForget, BotWorkList } from '../../../../shared/rpc-contract/bots-work-params'
 import { botOfSession } from '../../../bots/bot-session-tabs'
-import { appendBotGroupTaskReport } from '../../../bots/bot-group-task-report'
+import {
+  appendBotGroupTaskDecisionReport,
+  appendBotGroupTaskReport
+} from '../../../bots/bot-group-task-report'
+import { handOffGroupMentions } from '../../../bots/bot-group-mention-handoffs'
 import { runtimeBotGroups } from '../../../bots/bot-group-runtime'
 import {
   BotGroupBotAnnouncementAck,
@@ -11,13 +15,15 @@ import {
   BotGroupBotTaskCreate,
   BotGroupBotTemplateList,
   BotGroupBotTaskClaim,
-  BotGroupBotTaskUpdate
+  BotGroupBotTaskUpdate,
+  BotGroupBotTaskFollowUpDecision
 } from '../../../../shared/bots/bot-group-collaboration'
 import {
   acknowledgeAnnouncement,
   atomicClaimTask,
   createBotSubtask,
   readCollaboration,
+  recordTaskFollowUpDecision,
   updateTask
 } from './bot-group-collaboration'
 import { defineMethod, InvalidArgumentError, type RpcContext } from '../core'
@@ -211,6 +217,58 @@ export const BOT_WORK_METHODS = [
         })
       }
       return { snapshot }
+    }
+  }),
+  defineMethod({
+    name: 'bots.tasks.followUp',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupBotTaskFollowUpDecision,
+    handler: async (params, context) => {
+      const caller = callerOf(params.callerSessionId, context)
+      if (!caller)
+        throw new InvalidArgumentError(
+          'Task pool commands must run from a collaboration group member session.'
+        )
+      const bot = botOf({ callerSessionId: params.callerSessionId }, context)
+      const groups = runtimeBotGroups(context.runtime)
+      const room = groups.store.memberOf(caller)
+      if (!room || room.member.botId !== bot.id)
+        throw new InvalidArgumentError('This session is not a member of that Bot group.')
+      const current = readCollaboration(context.runtime, room.group.id)
+      const task = current.tasks.find((entry) => entry.id === params.taskId)
+      if (!task || task.assigneeBotId !== bot.id)
+        throw new InvalidArgumentError(
+          'A Bot may report a decision only for a task assigned to itself in its own group.'
+        )
+      const recorded = recordTaskFollowUpDecision(context.runtime, {
+        ...params,
+        groupId: room.group.id
+      })
+      const lead = recorded.leadBotId
+        ? groups.runtime.bots.list().find((entry) => entry.id === recorded.leadBotId)
+        : undefined
+      const message = appendBotGroupTaskDecisionReport({
+        groups,
+        group: room.group,
+        bot,
+        sessionId: room.member.sessionId,
+        task: recorded.task,
+        question: recorded.question,
+        decision: params.decision,
+        leadName: lead?.name ?? null
+      })
+      const reportTurn = message.turns[0]
+      if (reportTurn) {
+        await handOffGroupMentions(
+          groups,
+          message,
+          reportTurn,
+          { full: message.text, text: message.text },
+          () => true
+        )
+      }
+      return { snapshot: recorded.snapshot, task: recorded.task }
     }
   }),
   defineMethod({

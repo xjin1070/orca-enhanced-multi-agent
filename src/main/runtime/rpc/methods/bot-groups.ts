@@ -15,6 +15,7 @@ import { loadBotSubsystems } from '../../construction/bot-subsystems-slot'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import { defineMethod, type RpcContext } from '../core'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { getAppEnvironment } from '../../../../shared/app-lifecycle/app-environment'
 import {
   BotGroupAnnouncementPublish,
@@ -25,6 +26,7 @@ import {
   BotGroupTaskUpdate,
   BotGroupTaskStop,
   BotGroupTaskDelete,
+  BotGroupTaskFollowUpAsk,
   BotPublicCardSave,
   BotGroupCardsMarkDelivered,
   BotGroupPromptTemplateSave,
@@ -39,6 +41,7 @@ import {
   updateTask,
   stopTask,
   deleteTask,
+  askTaskFollowUp,
   savePublicCard,
   markCardsDelivered,
   savePromptTemplate,
@@ -371,6 +374,39 @@ export const BOT_GROUP_METHODS = [
       const groups = await botGroups(context.runtime)
       groups.store.get(params.groupId)
       return { snapshot: updateTask(context.runtime, params) }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.tasks.followUp',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupTaskFollowUpAsk,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      const group = groups.store.get(params.groupId)
+      const asked = askTaskFollowUp(context.runtime, params)
+      const assignee = context.runtime.bots
+        .list()
+        .find((bot) => bot.id === asked.task.assigneeBotId)
+      if (!assignee) throw new Error('任务负责人不存在，无法追加询问。')
+      const text = [
+        `@${assignee.name} 〔验收追加询问〕`,
+        `用户对任务「${asked.task.title}」提出追加询问：`,
+        asked.task.followUp?.question ?? params.question,
+        '',
+        '请你与用户讨论并自主做出决策。需要补充信息时直接在群里回复用户；形成决策后运行：',
+        `orca bot task follow-up --task ${asked.task.id} --revision <从 orca bot tasks 读取的最新 revision> --decision "你的决策与理由"`,
+        '系统会把决策自动上报给主 Agent 并触发后续跟进。不要直接将任务标记为 done。'
+      ].join('\n')
+      const message = await groups.send({
+        groupId: group.id,
+        revision: group.revision,
+        messageId: randomUUID(),
+        text
+      })
+      return { snapshot: asked.snapshot, message }
     }
   }),
   defineMethod({

@@ -230,6 +230,28 @@ export const BOT_WORK_HANDLERS: Record<string, CommandHandler> = {
       () => `Updated ${task?.title ?? taskId} (${task?.status ?? 'updated'})`
     )
   },
+  'bot task follow-up': async ({ client, json, flags }) => {
+    const taskId = getPresentStringFlag(flags, 'task')
+    const revision = getOptionalStringFlag(flags, 'revision')
+    const decision = getPresentStringFlag(flags, 'decision')?.trim()
+    if (!revision) throw new Error('Pass --revision from orca bot tasks.')
+    if (!decision) throw new Error('Pass --decision with your decision and reasons.')
+    const result = await callBots<{
+      snapshot: { tasks: { id: string; title: string; status: string; revision: number }[] }
+    }>(client, 'bots.tasks.followUp', {
+      ...callerChat(),
+      taskId,
+      expectedRevision: Number(revision),
+      decision
+    })
+    const task = result.result.snapshot.tasks.find((value) => value.id === taskId)
+    printResult(
+      result,
+      json,
+      () =>
+        `Reported follow-up decision for ${task?.title ?? taskId} (${task?.status ?? 'review'}, r${task?.revision ?? '?'})`
+    )
+  },
   'bot work forget': async ({ client, json }) => {
     const result = await callBots<{ forgotten: boolean }>(client, 'bots.work.forget', callerChat())
     printResult(result, json, (value) =>
