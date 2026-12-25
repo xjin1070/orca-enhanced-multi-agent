@@ -21,7 +21,7 @@ if ($InstallerPath) {
   Get-FileHash -Algorithm SHA256 -LiteralPath $InstallerPath | Format-List | Out-Host
 }
 $sandboxScript = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\WDAGUtilityAccount\Desktop\share\scripts\sandbox-entry.ps1 -UpstreamTag $UpstreamTag -ShareRoot C:\Users\WDAGUtilityAccount\Desktop\share"
-$config = '<Configuration><Networking>Enable</Networking><vGPU>Disable</vGPU><MemoryInMB>8192</MemoryInMB><ClipboardRedirection>Disable</ClipboardRedirection><AudioInput>Disable</AudioInput><VideoInput>Disable</VideoInput><PrinterRedirection>Disable</PrinterRedirection><ProtectedClient>Enable</ProtectedClient><MappedFolders><MappedFolder><HostFolder>__SHARE__</HostFolder><SandboxFolder>C:\Users\WDAGUtilityAccount\Desktop\share</SandboxFolder><ReadOnly>false</ReadOnly></MappedFolder></MappedFolders><LogonCommand><Command>__COMMAND__</Command></LogonCommand></Configuration>'
+$config = '<Configuration><Networking>Enable</Networking><vGPU>Disable</vGPU><ClipboardRedirection>Disable</ClipboardRedirection><AudioInput>Disable</AudioInput><VideoInput>Disable</VideoInput><PrinterRedirection>Disable</PrinterRedirection><ProtectedClient>Enable</ProtectedClient><MappedFolders><MappedFolder><HostFolder>__SHARE__</HostFolder><SandboxFolder>C:\Users\WDAGUtilityAccount\Desktop\share</SandboxFolder><ReadOnly>false</ReadOnly></MappedFolder></MappedFolders><LogonCommand><Command>__COMMAND__</Command></LogonCommand></Configuration>'
 $config = $config.Replace("__SHARE__", [System.Security.SecurityElement]::Escape($ShareRoot)).Replace("__COMMAND__", [System.Security.SecurityElement]::Escape($sandboxScript))
 [IO.File]::WriteAllText($ConfigPath, $config, (New-Object Text.UTF8Encoding($false)))
 Write-Host "Sandbox config: $ConfigPath"

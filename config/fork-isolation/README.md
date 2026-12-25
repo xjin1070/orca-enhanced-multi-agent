@@ -55,3 +55,9 @@ powershell -ExecutionPolicy Bypass -File .\config\fork-isolation\New-OrcaSandbox
 - 完整隔离依赖 Windows Sandbox 功能与重启；当前未在本机执行 GUI 验证。
 - 两种脚本都不自动上传 GitHub 或部署到宿主；发布/本机部署仍是单独显式步骤。
 - 不复制私人 profile、凭据或真实群聊数据进沙盒。
+
+## Windows Sandbox 故障排查
+
+- `0x80073b08`（文件类型无效）在部分 Windows 11 版本上由 `<MemoryInMB>` 字段触发；生成器已移除该字段，使用系统默认内存。
+- 容器内默认桌面账号是 `WDAGUtilityAccount`；映射目录和 LogonCommand 必须使用 `C:\Users\WDAGUtilityAccount\Desktop\share`，不要改成宿主用户名。
+- 若 Sandbox 曾报错并留下旧的“Windows 沙盒”窗口，先关闭所有沙盒窗口或重启 Windows，再重新运行生成器；残留的受保护 UI 进程可能让后续实例停在后台而不执行登录命令。
