@@ -110,10 +110,16 @@ const normalizeOutputPath = (value: string): string =>
     .replace(/\\/g, '/')
     .replace(/\/{2,}/g, '/')
     .toLowerCase()
-const OUTPUT_TOOL_PATH_RE = new RegExp(
-  `[A-Za-z]:[\\\\/][^\\r\\n"'<>|?*\`]*?\\.(?:${EXTENSIONS})(?![A-Za-z0-9_])|(?:\\/[^\\s"'<>|?*\`]+)+\\.(?:${EXTENSIONS})(?![A-Za-z0-9_])`,
+const OUTPUT_TOOL_DRIVE_PATH_RE = new RegExp(
+  `(?<![A-Za-z0-9_+.-])[A-Za-z]:[\\\\/][^\\r\\n"'<>|?*\`]*?\\.(?:${EXTENSIONS})(?![A-Za-z0-9_])`,
   'gi'
 )
+const OUTPUT_TOOL_POSIX_PATH_RE = new RegExp(
+  `(?:^|[\\s"'(=])((?:\\/[^\\s"'<>|?*\`]+)+\\.(?:${EXTENSIONS})(?![A-Za-z0-9_]))`,
+  'g'
+)
+const windowsRendererHost =
+  typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent || '')
 
 /** Absolute file paths explicitly present in tool-call inputs/results of this turn. Bounded; never reads reasoning. */
 function collectToolOutputPaths(messages: readonly OutputMessage[]): string[] {
@@ -122,8 +128,12 @@ function collectToolOutputPaths(messages: readonly OutputMessage[]): string[] {
   const addText = (raw: string): void => {
     if (raw.length < 4 || paths.length >= 800) return
     const text = raw.length <= 8000 ? raw : raw.slice(0, 8000)
-    for (const match of text.matchAll(OUTPUT_TOOL_PATH_RE)) {
-      const path = trimEnd(match[0])
+    const matches = [...text.matchAll(OUTPUT_TOOL_DRIVE_PATH_RE)].map((match) => match[0])
+    // POSIX paths are local only on a non-Windows host; URL routes like GET /downloads/x.exe must never become files.
+    if (!windowsRendererHost)
+      for (const match of text.matchAll(OUTPUT_TOOL_POSIX_PATH_RE)) matches.push(match[1] ?? '')
+    for (const match of matches) {
+      const path = trimEnd(match)
       const key = normalizeOutputPath(path)
       if (!FILE_END.test(path) || seen.has(key)) continue
       seen.add(key)

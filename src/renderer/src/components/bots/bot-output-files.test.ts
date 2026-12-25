@@ -106,4 +106,23 @@ describe('extractBotOutputFiles', () => {
     const files = resolveBotOutputFilesWithToolPaths(extractBotOutputFiles(messages), messages)
     expect(files).toEqual([{ path: 'D:\\deliver\\releases.json', name: 'releases.json' }])
   })
+  it('never mistakes https URLs or web download routes for local files', () => {
+    const messages = [
+      {
+        role: 'assistant',
+        blocks: [
+          {
+            type: 'tool-result',
+            output:
+              'GET https://t10-gastric.cloud/downloads/t10-platform-1.4.0.apk -> 200; GET http://127.0.0.1:18080/downloads/not-exist.exe -> 404',
+            isError: false
+          } as NativeChatBlock,
+          text('下载 `t10-platform-1.4.0.apk` 和 `not-exist.exe`')
+        ]
+      }
+    ]
+    expect(resolveBotOutputFilesWithToolPaths(extractBotOutputFiles(messages), messages)).toEqual(
+      []
+    )
+  })
 })
