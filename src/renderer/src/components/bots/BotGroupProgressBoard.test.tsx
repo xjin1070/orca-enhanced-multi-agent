@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../../shared/bot-types'
 import type { MemberRead } from './use-bot-group-items'
 import { BotGroupProgressBoard } from './BotGroupProgressBoard'
 import {
+  botGroupMemberSessionSnapshot,
+  clearBotGroupMemberSession,
+  getBotGroupMemberSessionsRevision,
   publishBotGroupMemberSession,
   resetBotGroupMemberSessionStoreForTests
 } from './bot-group-member-session'
@@ -414,6 +417,46 @@ describe('bot progress view preference storage', () => {
     expect(card.textContent).toContain('已完成 0')
     expect(card.textContent).toContain('未完成 1')
     expect(screen.getByText('1 个工作中')).toBeTruthy()
+  })
+
+  it('turns the dot green when an idle member session starts and returns grey after it stops', async () => {
+    const group = {
+      members: [{ botId: 'a', sessionId: 'session-transition' }]
+    } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
+    const { container } = render(
+      <BotGroupProgressBoard members={[alice]} reads={[read(alice, {})]} group={group} />
+    )
+    const card = () => container.querySelector('[data-bot-progress-key="local:a"]') as HTMLElement
+    expect(card().getAttribute('data-bot-progress')).toBe('idle')
+    expect(card().querySelector('[data-bot-progress-dot]')?.className).not.toContain(
+      'bg-emerald-500'
+    )
+    await act(async () => {
+      publishBotGroupMemberSession({
+        sessionId: 'session-transition',
+        agent: 'dsh',
+        status: 'ready',
+        isWorking: true,
+        busy: true,
+        canStop: true,
+        context: null,
+        compactions: 0,
+        latestCompaction: null,
+        canReset: false
+      })
+    })
+    expect(botGroupMemberSessionSnapshot('session-transition')?.isWorking).toBe(true)
+    expect(getBotGroupMemberSessionsRevision()).toBeGreaterThan(0)
+    expect(card().getAttribute('data-bot-progress')).toBe('working')
+    expect(card().querySelector('[data-bot-progress-dot]')?.className).toContain('bg-emerald-500')
+    expect(card().querySelector('[data-bot-running-icon]')).toBeTruthy()
+    await act(async () => {
+      clearBotGroupMemberSession('session-transition')
+    })
+    expect(card().getAttribute('data-bot-progress')).toBe('idle')
+    expect(card().querySelector('[data-bot-progress-dot]')?.className).not.toContain(
+      'bg-emerald-500'
+    )
   })
 
   it('projects assigned durable task pool work into per-Bot in-progress, completed and unfinished counts', () => {

@@ -8,7 +8,7 @@ import {
   Search,
   Square
 } from 'lucide-react'
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/class-names'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -887,32 +887,29 @@ export function BotGroupProgressBoard({
 }): React.JSX.Element | null {
   const collaboration = useBotGroupCollaborationSnapshot(group.id)
   // Subscribe once to the live session store; each card reads its member's current snapshot below.
+  // Rerender whenever any member session changes; card status is derived fresh from those snapshots.
   useSyncExternalStore(subscribeBotGroupMemberSessions, getBotGroupMemberSessionsRevision, () => 0)
-  const cards = useMemo(
-    () =>
-      summarizeBotGroupProgress(
-        members.map((bot) => {
-          const read = reads.find((candidate) => botRefKey(candidate.bot) === botRefKey(bot))
-          const sessionId = group.members.find((member) => member.botId === bot.id)?.sessionId
-          const session = sessionId ? botGroupMemberSessionSnapshot(sessionId) : undefined
-          const taskItems = botGroupTaskItems(
-            (collaboration.tasks ?? []).filter((task) => task.assigneeBotId === bot.id)
-          )
-          return {
-            key: `${bot.hostId}:${bot.id}`,
-            name: bot.name,
-            working: taskItems.length > 0 ? 0 : (read?.working ?? 0),
-            liveWorking: session?.isWorking === true || session?.busy === true,
-            needsYou: read?.needsYou ?? 0,
-            offline: read?.offline ?? false,
-            state: read ? read.state : 'loading',
-            chatReady: read?.chatReady,
-            items: taskItems.length > 0 ? taskItems : (read?.list.items ?? []),
-            counts: taskItems.length > 0 ? undefined : read?.list.read?.counts
-          }
-        })
-      ),
-    [collaboration.tasks, group, members, reads]
+  const cards = summarizeBotGroupProgress(
+    members.map((bot) => {
+      const read = reads.find((candidate) => botRefKey(candidate.bot) === botRefKey(bot))
+      const sessionId = group.members.find((member) => member.botId === bot.id)?.sessionId
+      const session = sessionId ? botGroupMemberSessionSnapshot(sessionId) : undefined
+      const taskItems = botGroupTaskItems(
+        (collaboration.tasks ?? []).filter((task) => task.assigneeBotId === bot.id)
+      )
+      return {
+        key: `${bot.hostId}:${bot.id}`,
+        name: bot.name,
+        working: taskItems.length > 0 ? 0 : (read?.working ?? 0),
+        liveWorking: session?.isWorking === true || session?.busy === true,
+        needsYou: read?.needsYou ?? 0,
+        offline: read?.offline ?? false,
+        state: read ? read.state : 'loading',
+        chatReady: read?.chatReady,
+        items: taskItems.length > 0 ? taskItems : (read?.list.items ?? []),
+        counts: taskItems.length > 0 ? undefined : read?.list.read?.counts
+      }
+    })
   )
   const workflow = useBotGroupWorkflow(group.id)
   const [viewModes, setViewModes] = useState(() => readBotProgressViewModes())
