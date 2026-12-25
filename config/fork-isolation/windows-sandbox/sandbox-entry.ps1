@@ -61,7 +61,6 @@ try {
     # Disposable sandbox has no Visual Studio C++ build tools; skip native postinstall and run the JS-only build prerequisites explicitly.
     Step "pnpm install --frozen-lockfile --ignore-scripts" { pnpm --dir $repo install --frozen-lockfile --ignore-scripts }
     Step "build workspace packages" { node (Join-Path $repo "config\scripts\workspace-package-build\build-workspace-packages.mjs") }
-    Step "install Electron binary" { node (Join-Path $repo "node_modules\electron\install.js") }
     Step "build:cli" { pnpm --dir $repo run build:cli }
     Step "desktop build" { node (Join-Path $repo "config\scripts\desktop-build\execution\run-electron-vite-build.mjs") }
     Step "collaboration tests" { pnpm --dir $repo exec vitest run --config config/vitest.config.ts src/main/runtime/rpc/methods/bot-group-collaboration.test.ts src/renderer/src/components/bots/BotGroupTaskPool.test.tsx src/renderer/src/components/bots/bot-output-files.test.ts src/renderer/src/components/bots/BotGroupProgressBoard.test.tsx src/renderer/src/components/bots/bot-group-workflow.test.tsx }
@@ -112,6 +111,10 @@ try {
     Get-Process -Name Orca -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:LOCALAPPDATA\Programs\Orca-Enhanced\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
   }
   "SANDBOX_BUILD_OK $UpstreamTag" | Set-Content -Encoding UTF8 (Join-Path $out ("result-" + $UpstreamTag + ".txt"))
+  Start-Process shutdown.exe -ArgumentList "/s /t 8 /f" -WindowStyle Hidden -ErrorAction SilentlyContinue
 } catch {
-  "SANDBOX_BUILD_FAILED $UpstreamTag : $($_.Exception.Message)" | Set-Content -Encoding UTF8 (Join-Path $out ("result-" + $UpstreamTag + ".txt")); throw
+  "SANDBOX_BUILD_FAILED $UpstreamTag : $($_.Exception.Message)" | Set-Content -Encoding UTF8 (Join-Path $out ("result-" + $UpstreamTag + ".txt"))
+  # Shut down this disposable VM after writing logs so failed runs never leave a protected window behind.
+  Start-Process shutdown.exe -ArgumentList "/s /t 8 /f" -WindowStyle Hidden -ErrorAction SilentlyContinue
+  throw
 } finally { Stop-Transcript | Out-Null }
