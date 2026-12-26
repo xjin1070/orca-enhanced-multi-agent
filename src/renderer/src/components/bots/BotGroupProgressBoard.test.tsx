@@ -550,4 +550,28 @@ describe('bot progress view preference storage', () => {
     expect(bobCard.textContent).toContain('已完成 0')
     expect(bobCard.textContent).toContain('未完成 1')
   })
+
+  it('marks a paused Agent in its collaboration card without marking active members', () => {
+    const paused = { ...alice, paused: true } as Bot
+    const group = {
+      members: [
+        { botId: 'a', sessionId: 'session-paused-a' },
+        { botId: 'b', sessionId: 'session-paused-b' }
+      ]
+    } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
+    render(
+      <BotGroupProgressBoard
+        members={[paused, bob]}
+        reads={[read(paused, {}), read(bob, {})]}
+        group={group}
+      />
+    )
+    const pausedCard = document.querySelector('[data-bot-progress-key="local:a"]')!
+    const activeCard = document.querySelector('[data-bot-progress-key="local:b"]')!
+    expect(pausedCard.querySelector('[data-bot-paused-badge]')?.textContent).toContain('暂停中')
+    expect(pausedCard.querySelector('[data-bot-paused-badge]')?.getAttribute('title')).toContain(
+      '保留在群聊中'
+    )
+    expect(activeCard.querySelector('[data-bot-paused-badge]')).toBeNull()
+  })
 })

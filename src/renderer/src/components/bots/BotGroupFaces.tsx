@@ -1,4 +1,5 @@
 import React from 'react'
+import { Pause } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import { overlapCutoutMask } from '@/lib/overlap-cutout-mask'
 import type { Bot } from '../../../../shared/bot-types'
@@ -26,14 +27,31 @@ export function BotGroupFaces({
     <span className={cn('relative block shrink-0', className)} data-testid="bot-group-faces">
       {faces.map((face, index) => {
         const style = botGroupFaceStyle(face, faces.slice(index + 1))
-        return 'member' in face.face ? (
-          <BotAvatar
-            key={face.key}
-            bot={face.face.member}
-            className="absolute rounded-full"
-            style={style}
-          />
-        ) : (
+        if ('member' in face.face) {
+          const paused = face.face.member.paused === true
+          return (
+            <React.Fragment key={face.key}>
+              <BotAvatar
+                bot={face.face.member}
+                className={cn('absolute rounded-full', paused && 'opacity-40 saturate-50')}
+                style={style}
+              />
+              {paused ? (
+                <span
+                  role="img"
+                  aria-label="暂停中"
+                  title="暂停中，保留在群聊中但不参与新的群聊任务"
+                  data-group-face-paused={face.face.member.id}
+                  className="pointer-events-none absolute flex items-center justify-center rounded-full bg-background/75 text-foreground ring-1 ring-border"
+                  style={style}
+                >
+                  <Pause aria-hidden className="size-1/2 fill-current" />
+                </span>
+              ) : null}
+            </React.Fragment>
+          )
+        }
+        return (
           <BotAvatarTile
             key={face.key}
             src={null}

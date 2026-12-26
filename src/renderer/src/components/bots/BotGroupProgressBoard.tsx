@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Database,
   LoaderCircle,
+  Pause,
   RotateCcw,
   Search,
   Square
@@ -750,6 +751,7 @@ function ProgressCard({
   waitingForLead: boolean
 }): React.JSX.Element {
   const meta = STATUS_META[card.status]
+  const paused = bot?.paused === true
   const running = card.status === 'working' || assignment?.status === 'running'
   const session = useBotGroupMemberSession(sessionId)
   const row = (
@@ -791,6 +793,18 @@ function ProgressCard({
         >
           {card.name}
         </span>
+        {paused ? (
+          <span
+            role="status"
+            aria-label="暂停中"
+            title="Bot 已暂停：保留在群聊中，不参与新的群聊任务"
+            data-bot-paused-badge=""
+            className="inline-flex shrink-0 items-center gap-0.5 rounded bg-zinc-500/15 px-1.5 py-0.5 text-[9px] font-medium leading-3 text-zinc-600 dark:text-zinc-300"
+          >
+            <Pause aria-hidden className="size-2.5 fill-current" />
+            暂停中
+          </span>
+        ) : null}
         {running ? (
           <span
             role="img"
