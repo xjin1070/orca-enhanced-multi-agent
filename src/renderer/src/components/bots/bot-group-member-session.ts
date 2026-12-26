@@ -3,6 +3,7 @@ import type { NativeChatMessage } from '../../../../shared/native-chat/native-ch
 import type { StructuredAgentContextUsage } from '../../../../shared/agent-session/conversation-context/structured-agent-session-context-usage'
 import type { SessionOptionDescriptor } from '../../../../shared/native-chat/input/native-chat-session-options'
 import { readBotGroupCompactions } from './bot-group-compaction'
+import type { BotGroupChildWorkSummary } from './bot-group-child-work'
 
 export type BotGroupMemberSessionSnapshot = {
   sessionId: string
@@ -41,6 +42,8 @@ export type BotGroupMemberSessionSnapshot = {
     tokensAfter: number | null
     idle: boolean
   } | null
+  /** Upstream native-chat child agents and workflow runs for this member, summarized for the collaboration card. */
+  childWork?: BotGroupChildWorkSummary
   /** The provider's structured chat reports this member accepts the native `/clear` context reset. */
   canReset: boolean
   busy: boolean
@@ -75,6 +78,7 @@ export function buildBotGroupMemberSessionSnapshot(input: {
   busy: boolean
   canStop?: boolean
   stopPressed?: boolean
+  childWork?: BotGroupChildWorkSummary
 }): BotGroupMemberSessionSnapshot {
   const usage = input.contextUsage
   const reportedContextModel =
@@ -147,6 +151,7 @@ export function buildBotGroupMemberSessionSnapshot(input: {
           idle: latest.idle
         }
       : null,
+    ...(input.childWork ? { childWork: input.childWork } : {}),
     canReset: input.conversationCommands?.includes('clear') === true,
     busy: input.busy,
     canStop: input.canStop === true,

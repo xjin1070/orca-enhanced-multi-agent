@@ -22,6 +22,7 @@ import {
 import { rowsBesideStreamedText } from '../../../../shared/agent-session/view/structured-agent-session-streamed-text-rows'
 import { structuredAgentTurnAnchors } from '../../../../shared/native-chat/transcript/turns/native-chat-turn-membership'
 import { useBotGroupSessionHistoryPaging } from './use-bot-group-session-history-paging'
+import { summarizeBotGroupChildWork } from './bot-group-child-work'
 import {
   buildBotGroupMemberSessionSnapshot,
   clearBotGroupMemberSession,
@@ -211,6 +212,10 @@ export const BotGroupSessionReader = memo(function BotGroupSessionReader({
         conversationCommands: controller.conversationCommands,
         canStop: controller.canStop,
         stopPressed: controller.stopPressed,
+        childWork: summarizeBotGroupChildWork({
+          backgroundTasks: controller.backgroundTasks,
+          subagentRoster: controller.subagentRoster
+        }),
         // Guard only reset while a native turn is actually stoppable/in flight. Pending prompts,
         // queued cards and residual send bookkeeping can outlive an idle session or a restart;
         // treating those as busy locked reset forever. The native /clear handler still validates.

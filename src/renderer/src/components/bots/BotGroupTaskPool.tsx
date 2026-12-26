@@ -35,6 +35,8 @@ import {
   refreshBotGroupCollaboration,
   useBotGroupCollaboration
 } from './bot-group-collaboration-store'
+import { subscribeBotGroupReviewInbox } from './bot-group-review-inbox'
+import { cn } from '@/lib/class-names'
 import {
   acknowledgeBotGroupLeadCompletion,
   useBotGroupLeadCompletion
@@ -559,6 +561,8 @@ export function BotGroupTaskPool({
   const leadCompletion = useBotGroupLeadCompletion(group.id)
   const completionHighlight = leadCompletion !== undefined
   const [open, setOpen] = useState(false)
+  const [reviewOnly, setReviewOnly] = useState(false)
+  const [reviewAssignee, setReviewAssignee] = useState<string | null>(null)
   const [dock, setDock] = useState<DockMode>('chat-edge')
   const [position, setPosition] = useState<Point>({ x: 0, y: TASK_POOL_TOP })
   const [sidebarSlot, setSidebarSlot] = useState<HTMLElement | null>(null)
@@ -581,6 +585,19 @@ export function BotGroupTaskPool({
   ).length
   const pending = tasks.filter((task) => task.status === 'pending').length
   const review = tasks.filter((task) => task.status === 'review').length
+  const visibleTasks = reviewOnly
+    ? tasks.filter(
+        (task) =>
+          task.status === 'review' && (!reviewAssignee || task.assigneeBotId === reviewAssignee)
+      )
+    : tasks
+  const reviewAssigneeName = reviewAssignee
+    ? (members.find((member) => member.id === reviewAssignee)?.name ?? '该负责人')
+    : null
+  const clearReviewInbox = (): void => {
+    setReviewOnly(false)
+    setReviewAssignee(null)
+  }
   const pinned = prefs.pinned
   const setPinned = (next: boolean): void => setPrefs((current) => ({ ...current, pinned: next }))
   const getChatBounds = (): RectLike =>
@@ -625,6 +642,7 @@ export function BotGroupTaskPool({
     )
   const closePanel = (): void => {
     setOpen(false)
+    clearReviewInbox()
     setResizing(false)
     setDragging(false)
     setDropTarget(false)
@@ -637,6 +655,16 @@ export function BotGroupTaskPool({
     setDock('chat-edge')
     setOpen(true)
   }
+  useEffect(
+    () =>
+      subscribeBotGroupReviewInbox((request) => {
+        if (request.groupId !== group.id) return
+        setReviewOnly(true)
+        setReviewAssignee(request.botId ?? null)
+        openPanel()
+      }),
+    [group.id]
+  )
   const submit = async () => {
     const value = title.trim()
     if (!value) return
@@ -900,10 +928,13 @@ export function BotGroupTaskPool({
       type="button"
       data-bot-task-pool-trigger=""
       data-bot-task-pool-complete={completionHighlight ? 'true' : 'false'}
+      data-task-pool-review-count={review}
       aria-label={
         completionHighlight
           ? `主 Agent 任务已完成，打开本群任务池（${done}/${tasks.length} 已完成）`
-          : `任务池：${done}/${tasks.length} 已完成`
+          : review > 0
+            ? `任务池：${done}/${tasks.length} 已完成，${review} 项待验收`
+            : `任务池：${done}/${tasks.length} 已完成`
       }
       aria-expanded={open}
       title={
@@ -938,6 +969,15 @@ export function BotGroupTaskPool({
           </span>
         </>
       )}
+      {review > 0 ? (
+        <span
+          data-task-pool-review-badge=""
+          title={`${review} 项任务等待主人验收`}
+          className="rounded-full bg-orange-500 px-1.5 text-[9px] font-bold leading-4 text-white shadow-sm"
+        >
+          {review}
+        </span>
+      ) : null}
     </button>
   )
   const sidebarDocked = dock === 'sidebar' && sidebarSlot !== null
@@ -1093,6 +1133,63 @@ export function BotGroupTaskPool({
                   <span>已完成 {done}</span>
                 </div>
               </div>
+              <div
+                className="mt-2 flex flex-wrap items-center gap-1.5"
+                data-task-pool-review-inbox=""
+              >
+                <button
+                  type="button"
+                  aria-pressed={!reviewOnly}
+                  onClick={clearReviewInbox}
+                  className={cn(
+                    'rounded-full border px-2 py-0.5 text-[10px] leading-4 transition-colors',
+                    !reviewOnly
+                      ? 'border-foreground/25 bg-foreground/10 font-medium text-foreground'
+                      : 'border-transparent text-muted-foreground hover:bg-foreground/5'
+                  )}
+                >
+                  全部 {tasks.length}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={reviewOnly}
+                  onClick={() => {
+                    setReviewOnly(true)
+                    setReviewAssignee(null)
+                  }}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] leading-4 transition-colors',
+                    reviewOnly
+                      ? 'border-orange-500/60 bg-orange-500/15 font-semibold text-orange-700 dark:text-orange-300'
+                      : 'border-orange-500/25 bg-orange-500/[0.06] text-orange-700 hover:bg-orange-500/10 dark:text-orange-300'
+                  )}
+                >
+                  待验收
+                  <span
+                    data-task-pool-review-count=""
+                    className="rounded-full bg-orange-500 px-1 text-[9px] font-bold leading-4 text-white"
+                  >
+                    {review}
+                  </span>
+                </button>
+                {reviewOnly && reviewAssigneeName ? (
+                  <span
+                    data-task-pool-review-assignee=""
+                    className="text-[10px] text-muted-foreground"
+                  >
+                    仅 {reviewAssigneeName} 负责的任务
+                  </span>
+                ) : null}
+                {reviewOnly && reviewAssigneeName ? (
+                  <button
+                    type="button"
+                    onClick={() => setReviewAssignee(null)}
+                    className="text-[10px] text-sky-600 hover:underline dark:text-sky-300"
+                  >
+                    查看全部待验收
+                  </button>
+                ) : null}
+              </div>
               {error ? (
                 <div
                   role="alert"
@@ -1167,8 +1264,18 @@ export function BotGroupTaskPool({
                   还没有任务，先添加本群要完成的工作。
                 </p>
               ) : null}
+              {reviewOnly && visibleTasks.length === 0 ? (
+                <p
+                  data-task-pool-review-empty=""
+                  className="mt-3 rounded-md border border-dashed border-orange-500/30 px-2 py-2 text-center text-[11px] text-muted-foreground"
+                >
+                  {reviewAssigneeName
+                    ? `${reviewAssigneeName} 当前没有待验收任务。`
+                    : '当前没有待验收任务。'}
+                </p>
+              ) : null}
               {GROUPS.map((section) => {
-                const items = tasks.filter((task) => section.statuses.includes(task.status))
+                const items = visibleTasks.filter((task) => section.statuses.includes(task.status))
                 if (items.length === 0) return null
                 return (
                   <section key={section.key} data-task-group={section.key} className="mt-3">

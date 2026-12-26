@@ -117,6 +117,7 @@ describe('BotGroupProgressBoard', () => {
       busy: false
     })
     const group = {
+      id: 'g',
       members: [
         { botId: 'a', sessionId: 'session-a' },
         { botId: 'b', sessionId: 'session-b' }
@@ -185,6 +186,7 @@ describe('BotGroupProgressBoard', () => {
       busy: false
     })
     const group = {
+      id: 'g',
       members: [
         { botId: 'a', sessionId: 'session-a' },
         { botId: 'b', sessionId: 'session-b' }
@@ -245,6 +247,7 @@ describe('BotGroupProgressBoard', () => {
   it('applies one panel-wide mode to all Agents, shows Mixed after a per-Agent override, and keeps it for later members', () => {
     const reads = [read(alice, {}), read(bob, {})]
     const group = {
+      id: 'g',
       members: [
         { botId: 'a', sessionId: 'session-a' },
         { botId: 'b', sessionId: 'session-b' }
@@ -319,6 +322,7 @@ describe('BotGroupProgressBoard', () => {
     })
     const reads = [read(alice, {}), read(bob, {})]
     const group = {
+      id: 'g',
       members: [
         { botId: 'a', sessionId: 'session-a' },
         { botId: 'b', sessionId: 'session-b' }
@@ -378,6 +382,7 @@ describe('bot progress view preference storage', () => {
 
   it('opens Bot settings from a right-click on an Agent collaboration card', async () => {
     const group = {
+      id: 'g',
       members: [{ botId: 'a', sessionId: 'session-a' }]
     } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
     const { container } = render(
@@ -404,6 +409,7 @@ describe('bot progress view preference storage', () => {
       canReset: false
     })
     const group = {
+      id: 'g',
       members: [{ botId: 'a', sessionId: 'session-live' }]
     } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
     const { container } = render(
@@ -421,6 +427,7 @@ describe('bot progress view preference storage', () => {
 
   it('turns the dot green when an idle member session starts and returns grey after it stops', async () => {
     const group = {
+      id: 'g',
       members: [{ botId: 'a', sessionId: 'session-transition' }]
     } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
     const { container } = render(
@@ -524,6 +531,7 @@ describe('bot progress view preference storage', () => {
       }
     ]
     const group = {
+      id: 'g',
       members: [
         { botId: 'a', sessionId: 'session-a' },
         { botId: 'b', sessionId: 'session-b' }
@@ -540,6 +548,12 @@ describe('bot progress view preference storage', () => {
     // Durable work still open, but this Agent's live session is idle: counts stay, spinner must not run.
     expect(aliceCard.getAttribute('data-bot-progress')).toBe('needs-you')
     expect(aliceCard.querySelector('[data-bot-running-icon]')).toBeNull()
+    const inboxRequests: unknown[] = []
+    const inboxListener = (event: Event) => inboxRequests.push((event as CustomEvent).detail)
+    window.addEventListener('orca:open-group-review-inbox', inboxListener)
+    fireEvent.click(aliceCard.querySelector('[data-bot-review-inbox-trigger]')!)
+    window.removeEventListener('orca:open-group-review-inbox', inboxListener)
+    expect(inboxRequests).toEqual([{ groupId: 'g', botId: 'a' }])
     expect(aliceCard.textContent).toContain('进行中 1')
     expect(aliceCard.textContent).toContain('已完成 1')
     expect(aliceCard.textContent).toContain('未完成 2')
@@ -554,6 +568,7 @@ describe('bot progress view preference storage', () => {
   it('marks a paused Agent in its collaboration card without marking active members', () => {
     const paused = { ...alice, paused: true } as Bot
     const group = {
+      id: 'g',
       members: [
         { botId: 'a', sessionId: 'session-paused-a' },
         { botId: 'b', sessionId: 'session-paused-b' }
@@ -580,6 +595,7 @@ describe('bot progress view preference storage', () => {
 
   it('marks a member paused only in this group while the same Bot stays active elsewhere', () => {
     const group = {
+      id: 'g',
       members: [
         { botId: 'a', sessionId: 'session-scoped-a' },
         { botId: 'b', sessionId: 'session-scoped-b', paused: true }
@@ -599,5 +615,80 @@ describe('bot progress view preference storage', () => {
     expect(badge?.getAttribute('data-bot-paused-scope')).toBe('group')
     expect(badge?.getAttribute('title')).toContain('其他群聊与 Home Chat 正常')
     expect(aliceCard.querySelector('[data-bot-paused-badge]')).toBeNull()
+  })
+
+  it('summarizes upstream workflow progress and expandable subagents on the live Agent card', async () => {
+    const group = {
+      id: 'g',
+      members: [{ botId: 'a', sessionId: 'session-child-work' }]
+    } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
+    const { container } = render(
+      <BotGroupProgressBoard members={[alice]} reads={[read(alice, {})]} group={group} />
+    )
+    await act(async () => {
+      publishBotGroupMemberSession({
+        sessionId: 'session-child-work',
+        agent: 'claude',
+        status: 'ready',
+        isWorking: true,
+        context: null,
+        compactions: 0,
+        latestCompaction: null,
+        canReset: false,
+        busy: true,
+        childWork: {
+          subagents: {
+            total: 4,
+            working: 1,
+            completed: 2,
+            failed: 1,
+            other: 0,
+            items: [
+              { label: '架构审查', state: 'working', agentType: 'reviewer' },
+              { label: '接口实现', state: 'completed' },
+              { label: '风险核查', state: 'failed' }
+            ]
+          },
+          workflows: {
+            total: 1,
+            running: 1,
+            done: 0,
+            failed: 0,
+            items: [
+              {
+                id: 'workflow-1',
+                name: '发布审查',
+                state: 'running',
+                done: 1,
+                total: 3,
+                running: 1,
+                failed: 0,
+                current: { position: 1, count: 2, title: '分析', done: 1, total: 2 },
+                phases: [
+                  { title: '分析', state: 'running', done: 1, total: 2, failed: 0 },
+                  { title: '验证', state: 'queued', done: 0, total: 1, failed: 0 }
+                ]
+              }
+            ]
+          }
+        }
+      })
+    })
+    const card = container.querySelector('[data-bot-progress-key="local:a"]')!
+    expect(card.querySelector('[data-bot-child-work-summary]')).toBeTruthy()
+    const workflow = card.querySelector('[data-bot-child-workflow="running"]')!
+    expect(workflow.textContent).toContain('发布审查')
+    expect(workflow.textContent).toContain('阶段 1/2')
+    expect(workflow.textContent).toContain('分析')
+    expect(workflow.textContent).toContain('Agent 1/3')
+    expect(workflow.querySelector('[data-bot-workflow-progress="33"]')).toBeTruthy()
+    expect(workflow.querySelectorAll('[data-bot-workflow-phases] > div')).toHaveLength(2)
+    const subagents = card.querySelector('[data-bot-child-workflow="subagents"]')!
+    expect(subagents.textContent).toContain('子智能体')
+    expect(subagents.textContent).toContain('4 个')
+    expect(subagents.textContent).toContain('1 运行中')
+    expect(subagents.textContent).toContain('2 已完成')
+    expect(subagents.textContent).toContain('1 失败')
+    expect(subagents.textContent).toContain('架构审查')
   })
 })

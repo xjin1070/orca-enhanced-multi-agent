@@ -38,6 +38,8 @@ export type BotProgressCard = {
   status: BotProgressStatus
   workingSessions: number
   needsYou: number
+  /** Durable group tasks currently waiting on the owner's acceptance. */
+  needsYouTasks: number
   inProgress: number
   completed: number
   unfinished: number
@@ -178,6 +180,7 @@ export function summarizeBotGroupProgress(
       status,
       workingSessions: Math.max(source.working, liveWorking ? 1 : 0),
       needsYou: Math.max(source.needsYou, needsYouTasks),
+      needsYouTasks,
       inProgress,
       completed,
       unfinished,

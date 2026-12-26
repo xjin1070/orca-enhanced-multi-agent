@@ -19,6 +19,8 @@ import type { Bot as BotRecord } from '../../../../shared/bot-types'
 import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-group'
 import { formatContextTokenCount } from '../../../../shared/native-chat/native-chat-context-usage-summary'
 import { compactionSizeText } from './bot-group-compaction'
+import type { BotGroupChildWorkSummary } from './bot-group-child-work'
+import { requestBotGroupReviewInbox } from './bot-group-review-inbox'
 import {
   botGroupAssignmentDisplayLabel,
   BOT_GROUP_WORKFLOW_LABELS,
@@ -689,6 +691,175 @@ function MemberAssignmentLine({
     </div>
   )
 }
+const CHILD_STATE_LABEL: Record<string, string> = {
+  working: '运行中',
+  running: '运行中',
+  completed: '已完成',
+  done: '已完成',
+  failed: '失败',
+  stopped: '已停止',
+  idle: '空闲',
+  queued: '排队中',
+  'not-run': '未运行',
+  unknown: '状态未知'
+}
+
+function childStateText(state: string): string {
+  return CHILD_STATE_LABEL[state] ?? state
+}
+
+/** Upstream native-chat child agents and workflow phases, compact enough for a collaboration card. */
+function MemberChildWorkSummary({
+  work
+}: {
+  work: BotGroupChildWorkSummary | undefined
+}): React.JSX.Element | null {
+  if (!work) return null
+  const { subagents, workflows } = work
+  if (subagents.total === 0 && workflows.total === 0) return null
+  return (
+    <div data-bot-child-work-summary="" className="mt-1 min-w-0 space-y-1">
+      {workflows.items.map((run) => {
+        const total = Math.max(run.total, 1)
+        const percent = Math.min(100, Math.round((run.done / total) * 100))
+        return (
+          <details
+            key={run.id}
+            data-bot-child-workflow={run.state}
+            data-bot-progress-interactive=""
+            className="min-w-0 rounded border border-sky-500/20 bg-sky-500/[0.05] px-1.5 py-1"
+          >
+            <summary className="flex min-w-0 cursor-pointer list-none flex-wrap items-center gap-x-1.5 text-[10px] leading-4 [&::-webkit-details-marker]:hidden">
+              <span className="font-medium text-sky-700 dark:text-sky-300">工作流</span>
+              <span className="min-w-0 max-w-36 truncate text-foreground" title={run.name}>
+                {run.name}
+              </span>
+              {run.current ? (
+                <span
+                  className="text-muted-foreground"
+                  title={`阶段 ${run.current.position}/${run.current.count}：${run.current.title}`}
+                >
+                  阶段 {run.current.position}/{run.current.count}
+                  {run.current.title ? ` · ${run.current.title}` : ''}
+                </span>
+              ) : (
+                <span className="text-muted-foreground">{childStateText(run.state)}</span>
+              )}
+              <span className="ml-auto inline-flex items-center gap-1 tabular-nums text-muted-foreground">
+                Agent {run.done}/{run.total}
+                <span
+                  aria-hidden
+                  className="inline-block h-1 w-10 overflow-hidden rounded-full bg-muted"
+                >
+                  <span
+                    data-bot-workflow-progress={percent}
+                    className={cn(
+                      'block h-full rounded-full',
+                      run.failed > 0
+                        ? 'bg-rose-500'
+                        : run.state === 'running'
+                          ? 'bg-sky-500'
+                          : 'bg-emerald-500'
+                    )}
+                    style={{ width: `${percent}%` }}
+                  />
+                </span>
+              </span>
+            </summary>
+            {run.phases.length > 0 ? (
+              <div
+                data-bot-workflow-phases=""
+                className="mt-1 space-y-0.5 border-t border-sky-500/15 pl-2 pt-1 text-[10px] leading-4 text-muted-foreground"
+              >
+                {run.phases.map((phase, index) => (
+                  <div
+                    key={`${run.id}:${phase.title}:${index}`}
+                    className="flex items-center gap-1.5"
+                  >
+                    <span
+                      className={cn(
+                        'size-1.5 shrink-0 rounded-full',
+                        phase.state === 'failed'
+                          ? 'bg-rose-500'
+                          : phase.state === 'running'
+                            ? 'bg-sky-500'
+                            : phase.state === 'done'
+                              ? 'bg-emerald-500'
+                              : 'bg-muted-foreground/35'
+                      )}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-foreground/85">
+                      {phase.title}
+                    </span>
+                    <span>{childStateText(phase.state)}</span>
+                    <span className="tabular-nums">
+                      {phase.done}/{phase.total}
+                      {phase.failed > 0 ? ` · 失败 ${phase.failed}` : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </details>
+        )
+      })}
+      {subagents.total > 0 ? (
+        <details
+          data-bot-child-workflow="subagents"
+          data-bot-progress-interactive=""
+          className="min-w-0 rounded border border-violet-500/20 bg-violet-500/[0.05] px-1.5 py-1"
+        >
+          <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-1.5 text-[10px] leading-4 text-muted-foreground [&::-webkit-details-marker]:hidden">
+            <span className="font-medium text-violet-700 dark:text-violet-300">子智能体</span>
+            <span>{subagents.total} 个</span>
+            {subagents.working > 0 ? (
+              <span className="text-violet-700 dark:text-violet-300">
+                {subagents.working} 运行中
+              </span>
+            ) : null}
+            {subagents.completed > 0 ? <span>{subagents.completed} 已完成</span> : null}
+            {subagents.failed > 0 ? (
+              <span className="text-rose-600 dark:text-rose-300">{subagents.failed} 失败</span>
+            ) : null}
+            {subagents.other > 0 ? <span>{subagents.other} 其他状态</span> : null}
+          </summary>
+          <div
+            data-bot-subagent-list=""
+            className="mt-1 space-y-0.5 border-t border-violet-500/15 pl-2 pt-1 text-[10px] leading-4"
+          >
+            {subagents.items.map((child, index) => (
+              <div
+                key={`${child.label}:${index}`}
+                className="flex items-center gap-1.5 text-muted-foreground"
+              >
+                <span
+                  className={cn(
+                    'size-1.5 shrink-0 rounded-full',
+                    child.state === 'failed'
+                      ? 'bg-rose-500'
+                      : child.state === 'working'
+                        ? 'bg-violet-500'
+                        : child.state === 'completed'
+                          ? 'bg-emerald-500'
+                          : 'bg-muted-foreground/35'
+                  )}
+                />
+                <span className="min-w-0 flex-1 truncate text-foreground/85" title={child.label}>
+                  {child.label}
+                </span>
+                {child.agentType ? (
+                  <span className="max-w-24 truncate opacity-70">{child.agentType}</span>
+                ) : null}
+                <span>{childStateText(child.state)}</span>
+              </div>
+            ))}
+          </div>
+        </details>
+      ) : null}
+    </div>
+  )
+}
+
 function CompactProgressSummary({
   card,
   session,
@@ -725,6 +896,11 @@ function CompactProgressSummary({
           · {assignment.title}（{botGroupAssignmentDisplayLabel(assignment)}
           {assignment.progress !== undefined ? ` ${assignment.progress}%` : ''}）
         </span>
+      ) : null}
+      {session?.childWork ? (
+        <div className="w-full pl-0.5">
+          <MemberChildWorkSummary work={session.childWork} />
+        </div>
       ) : null}
     </div>
   )
@@ -836,14 +1012,33 @@ function ProgressCard({
         ) : null}
         {session ? <MemberStopControl name={card.name} session={session} /> : null}
         <ProgressViewModeControl name={card.name} mode={viewMode} onChange={onViewModeChange} />
-        <span
-          className={cn(
-            'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium leading-4',
-            meta.badge
-          )}
-        >
-          {meta.label}
-        </span>
+        {card.status === 'needs-you' && card.needsYouTasks > 0 && bot ? (
+          <button
+            type="button"
+            data-bot-review-inbox-trigger=""
+            title={`查看 ${bot.name} 负责的待验收任务`}
+            aria-label={`查看 ${bot.name} 的待验收任务`}
+            onClick={(event) => {
+              event.stopPropagation()
+              requestBotGroupReviewInbox(group.id, bot.id)
+            }}
+            className={cn(
+              'shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium leading-4 transition-shadow hover:ring-1 hover:ring-orange-400/60',
+              meta.badge
+            )}
+          >
+            {meta.label}
+          </button>
+        ) : (
+          <span
+            className={cn(
+              'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium leading-4',
+              meta.badge
+            )}
+          >
+            {meta.label}
+          </span>
+        )}
       </div>
       {viewMode === 'collapsed' ? null : viewMode === 'compact' ? (
         <CompactProgressSummary card={card} session={session} assignment={assignment} />
@@ -880,6 +1075,11 @@ function ProgressCard({
               offline={card.status === 'offline'}
             />
           </div>
+          {session?.childWork ? (
+            <div className="pl-3">
+              <MemberChildWorkSummary work={session.childWork} />
+            </div>
+          ) : null}
           {card.completedTask ? (
             <div className="mt-0.5 flex min-w-0 items-start gap-1 pl-3 text-[11px] leading-4 text-muted-foreground">
               <Check aria-hidden className="mt-0.5 size-3 shrink-0 text-emerald-500" />
