@@ -8,18 +8,18 @@
   <img src="https://img.shields.io/badge/license-MIT-08C" alt="License: MIT" />
 </p>
 
-> 基于 StablyAI Orca `v1.4.323` 的社区增强分支。当前源码版本为 `v1.4.324-pre.1`，已完成上游同步合并及本机 Windows x64 构建、部署验证。GitHub Release 的新安装包／便携包尚未上传；Releases 页面目前可下载的预发布资产对应此前的 `v1.4.323-pre.1`。本仓库构建不是官方 Orca 安装包；源码与许可证归属见文末。
+> 基于 StablyAI Orca `v1.4.323` 的社区增强分支。当前源码与 Windows x64 预发布资产 `v1.4.324-pre.1` 已发布：上游同步、待验收收件箱、子代理／工作流可观测性及群级暂停均已包含。这是社区构建，不是官方 Orca 安装包；源码与许可证归属见文末。
 
 ## 下载 / Download
 
 **入口：<a href="https://github.com/xjin1070/orca-enhanced-multi-agent/releases">Orca-增强版-多agent协作 Releases</a>**
 
-当前 GitHub Releases 可下载的历史预发布资产：
+当前 Windows x64 预发布资产：
 
-- `Orca-Enhanced-v1.4.323-pre.1-win-x64-portable.zip`
-- `Orca-Enhanced-Setup-v1.4.323-pre.1.exe`
+- `Orca-Enhanced-v1.4.324-pre.1-win-x64-portable.zip`
+- `Orca-Enhanced-Setup-v1.4.324-pre.1.exe`
 
-`v1.4.324-pre.1` 已推送源码与标签，新的安装包／便携包尚未发布。
+便携 ZIP 不包含 profile 或任何个人数据；Release 说明包含本机验收结果与 SHA-256 校验值。
 
 - 协作版与官方 Orca 可以并存：原版显示 `Orca`，协作版显示 `Orca 协作版`，使用独立 profile、窗口标题与 AppUserModelId。
 - Windows 安装器由便携包封装，未做商业代码签名；首次运行可能显示 SmartScreen 提示。
@@ -48,7 +48,7 @@
 - 主 Agent 子任务写入、子任务进度上报仍依赖 Agent 调用对应 CLI；父任务自动汇总不依赖手动拖动。
 - 群文件池只收录 Agent 最终回复中明确交付、可解析的输出文件，不扫描任意临时文件。
 - 模型、思考档位、上下文用量由各 Agent 提供商实际上报的数据决定。
-- 本轮已在 Windows x64 完成桌面端、渲染器与原生 CLI 的构建和本机部署验证；未上传新的 GitHub 安装器资产，macOS／Linux 打包未在本轮验证。
+- 本轮已在 Windows x64 完成桌面端、渲染器与原生 CLI 的构建、本机真实 UI 验收及 GitHub 预发布资产上传；macOS／Linux 打包未在本轮验证。
 
 ## 分支与来源
 
