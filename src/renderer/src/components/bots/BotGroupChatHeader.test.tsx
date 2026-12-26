@@ -12,14 +12,23 @@ vi.mock('./bot-settings-open', () => ({ openBotSettings: mocks.openBotSettings }
 vi.mock('@/lib/bot-catalog', () => ({ updateBot: mocks.updateBot }))
 
 const members = [
-  { id: 'agy', hostId: 'local', name: 'Agy', avatar: null, avatarColor: null, avatarOutfit: null },
+  {
+    id: 'agy',
+    hostId: 'local',
+    name: 'Agy',
+    avatar: null,
+    avatarColor: null,
+    avatarOutfit: null,
+    paused: false
+  },
   {
     id: 'claude',
     hostId: 'local',
     name: 'Claudebot',
     avatar: null,
     avatarColor: null,
-    avatarOutfit: null
+    avatarOutfit: null,
+    paused: true
   }
 ] as unknown as Bot[]
 
@@ -52,6 +61,16 @@ describe('BotGroupChatHeader output filter', () => {
     expect(all.getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByTestId('avatar-Agy')).toBeTruthy()
     expect(screen.getByTestId('avatar-Claudebot')).toBeTruthy()
+    const pausedChip = screen.getByRole('button', { name: '只看 Claudebot 的输出' })
+    expect(pausedChip.querySelector('[data-bot-member-paused-mark="claude"]')).toBeTruthy()
+    expect(pausedChip.querySelector('[data-bot-member-paused-label="claude"]')?.textContent).toBe(
+      '暂停中'
+    )
+    expect(
+      screen
+        .getByRole('button', { name: '只看 Agy 的输出' })
+        .querySelector('[data-bot-member-paused-label]')
+    ).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '只看 Agy 的输出' }))
     expect(onSelectBot).toHaveBeenLastCalledWith('agy')
     rerender(

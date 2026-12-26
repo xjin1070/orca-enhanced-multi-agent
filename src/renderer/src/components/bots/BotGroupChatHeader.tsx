@@ -1,3 +1,4 @@
+import { Pause } from 'lucide-react'
 import { botRefKey } from '@/lib/bot-hosts'
 import { cn } from '@/lib/class-names'
 import type { BotGroup } from '../../../../shared/bots/bot-group'
@@ -105,8 +106,33 @@ export function BotGroupChatHeader({
                       : 'border-transparent text-muted-foreground hover:bg-foreground/5 hover:text-foreground'
                   )}
                 >
-                  <BotAvatar bot={bot} className="size-5 rounded-full text-[10px]" />
+                  <span className="relative inline-flex shrink-0">
+                    <BotAvatar
+                      bot={bot}
+                      className={cn(
+                        'size-5 rounded-full text-[10px]',
+                        bot.paused && 'opacity-40 saturate-50'
+                      )}
+                    />
+                    {bot.paused ? (
+                      <span
+                        aria-hidden
+                        data-bot-member-paused-mark={bot.id}
+                        className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full bg-background/75 text-foreground"
+                      >
+                        <Pause className="size-2.5 fill-current" />
+                      </span>
+                    ) : null}
+                  </span>
                   <span className="max-w-28 truncate">{name}</span>
+                  {bot.paused ? (
+                    <span
+                      data-bot-member-paused-label={bot.id}
+                      className="shrink-0 rounded bg-zinc-500/15 px-1 text-[9px] font-medium leading-4 text-zinc-600 dark:text-zinc-300"
+                    >
+                      暂停中
+                    </span>
+                  ) : null}
                 </button>
               </BotGroupMemberContextMenu>
             )
