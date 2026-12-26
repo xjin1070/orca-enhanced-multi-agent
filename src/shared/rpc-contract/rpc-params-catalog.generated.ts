@@ -34,6 +34,7 @@ import {
 import {
   BotGroupCreate,
   BotGroupDelete,
+  BotGroupMemberPause,
   BotGroupNewThread,
   BotGroupRead,
   BotGroupRenameThread,
@@ -42,7 +43,7 @@ import {
   BotGroupStop,
   BotGroupTurnRows,
   BotGroupUpdate
-} from '../bots/bot-group'
+} from '../bots/bot-group-command-schemas'
 import { BotOfferAnswerParams } from '../bots/bot-offer-answers'
 import {
   BotShareProvisionPhoneParams,
@@ -1601,6 +1602,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.groups.create': BotGroupCreate,
   'bots.groups.delete': BotGroupDelete,
   'bots.groups.list': null,
+  'bots.groups.members.pause': BotGroupMemberPause,
   'bots.groups.newThread': BotGroupNewThread,
   'bots.groups.read': BotGroupRead,
   'bots.groups.renameThread': BotGroupRenameThread,

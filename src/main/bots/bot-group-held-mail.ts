@@ -21,6 +21,7 @@ export function groupMailHeld(
   mailbox?: string
 ): boolean {
   if (botGroupSessionMembershipCurrent(runtime, sessionId)) {
+    if (loadedBotGroups(runtime)?.store.memberOf(sessionId)?.member.paused === true) return true
     return pausedBotChatHoldsMail(runtime, sessionId)
   }
   holdGroupMailForRecheck(runtime, sessionId, mailbox)
@@ -104,7 +105,7 @@ export function releaseVerifiedGroupMail(
   if (!held?.size || !groups.runtime.bots.enabled()) {
     return
   }
-  for (const { sessionId, botId } of botGroupRoomMembers(group).flat()) {
+  for (const { sessionId, botId, paused } of botGroupRoomMembers(group).flat()) {
     const handles = held.get(sessionId)
     if (!handles) {
       continue
@@ -112,7 +113,12 @@ export function releaseVerifiedGroupMail(
     try {
       const bot = groups.runtime.bots.list().find((bot) => bot.id === botId)
       held.delete(sessionId)
-      if (bot && !bot.paused && !pausedBotChatHoldsMail(groups.runtime, sessionId)) {
+      if (
+        bot &&
+        !bot.paused &&
+        paused !== true &&
+        !pausedBotChatHoldsMail(groups.runtime, sessionId)
+      ) {
         groups.runtime.redriveVerifiedGroupMail(sessionId, handles)
       }
     } catch (error) {

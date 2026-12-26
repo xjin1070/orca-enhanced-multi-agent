@@ -732,6 +732,7 @@ function CompactProgressSummary({
 function ProgressCard({
   card,
   bot,
+  group,
   sessionId,
   viewMode,
   onViewModeChange,
@@ -742,6 +743,7 @@ function ProgressCard({
 }: {
   card: BotProgressCard
   bot: BotRecord | undefined
+  group: BotGroupRecord
   sessionId: string | undefined
   viewMode: BotProgressViewMode
   onViewModeChange: (mode: BotProgressViewMode) => void
@@ -751,7 +753,10 @@ function ProgressCard({
   waitingForLead: boolean
 }): React.JSX.Element {
   const meta = STATUS_META[card.status]
-  const paused = bot?.paused === true
+  const globallyPaused = bot?.paused === true
+  const paused =
+    globallyPaused || group.members.find((member) => member.botId === bot?.id)?.paused === true
+  const pausedLabel = globallyPaused ? '暂停中' : '本群暂停'
   const running = card.status === 'working' || assignment?.status === 'running'
   const session = useBotGroupMemberSession(sessionId)
   const row = (
@@ -796,13 +801,18 @@ function ProgressCard({
         {paused ? (
           <span
             role="status"
-            aria-label="暂停中"
-            title="Bot 已暂停：保留在群聊中，不参与新的群聊任务"
+            aria-label={pausedLabel}
+            title={
+              globallyPaused
+                ? 'Bot 已全局暂停：所有群聊与 Home Chat 不参与新任务'
+                : '仅在当前群聊暂停：保留成员身份，其他群聊与 Home Chat 正常参与新任务'
+            }
             data-bot-paused-badge=""
+            data-bot-paused-scope={globallyPaused ? 'global' : 'group'}
             className="inline-flex shrink-0 items-center gap-0.5 rounded bg-zinc-500/15 px-1.5 py-0.5 text-[9px] font-medium leading-3 text-zinc-600 dark:text-zinc-300"
           >
             <Pause aria-hidden className="size-2.5 fill-current" />
-            暂停中
+            {pausedLabel}
           </span>
         ) : null}
         {running ? (
@@ -886,7 +896,13 @@ function ProgressCard({
       )}
     </li>
   )
-  return bot ? <BotGroupMemberContextMenu bot={bot}>{row}</BotGroupMemberContextMenu> : row
+  return bot ? (
+    <BotGroupMemberContextMenu bot={bot} group={group}>
+      {row}
+    </BotGroupMemberContextMenu>
+  ) : (
+    row
+  )
 }
 
 /** Right-sidebar PoC: one live card per Bot with current work, completed and unfinished task counts. */
@@ -1058,6 +1074,7 @@ export function BotGroupProgressBoard({
                 key={card.key}
                 card={card}
                 bot={bot}
+                group={group}
                 sessionId={sessionId}
                 viewMode={adaptiveProgressViewMode(
                   progressViewModeFor(viewModes, card.key),

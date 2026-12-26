@@ -47,7 +47,7 @@ export async function sendBotGroupAutomationRun(
       if (found?.member.botId !== bot.id) {
         throw new Error(botLeftGroupRoom(bot.name))
       }
-      if (bot.paused) {
+      if (bot.paused || found.member.paused === true) {
         throw new Error(
           `${bot.name} is paused, so the automation didn't run. Resume it to run again.`
         )

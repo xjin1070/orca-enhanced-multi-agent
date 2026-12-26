@@ -29,7 +29,9 @@ export const BotGroupMemberSchema = lazyZodSchema(() =>
   z.object({
     botId: z.string().min(1),
     sessionId: z.string().min(1),
-    stoppedThroughSequence: z.number().int().nonnegative().optional()
+    stoppedThroughSequence: z.number().int().nonnegative().optional(),
+    /** Paused only in this group; the Bot's global paused setting and its other groups stay unchanged. */
+    paused: z.boolean().optional()
   })
 )
 

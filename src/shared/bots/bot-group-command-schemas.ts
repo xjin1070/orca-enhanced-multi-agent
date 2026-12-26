@@ -80,6 +80,10 @@ export const BotGroupStop = lazyZodSchema(() =>
   Room.extend({ botId: z.string().min(1).optional() })
 )
 
+/** Owner pauses or resumes one Bot's participation in this group only. */
+export const BotGroupMemberPause = lazyZodSchema(() =>
+  GroupId.extend({ botId: z.string().min(1), paused: z.boolean() })
+)
 export const BotGroupNewThread = lazyZodSchema(() =>
   GroupId.extend({ openTab: z.boolean().optional() })
 )

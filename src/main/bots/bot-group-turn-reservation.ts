@@ -45,7 +45,7 @@ export async function reserveGroupTurns(
   const turns = botIds.flatMap((botId) => {
     const bot = bots.find((bot) => bot.id === botId)
     const member = group.members.find((member) => member.botId === botId)
-    if (!bot || !member) {
+    if (!bot || !member || member.paused === true) {
       return []
     }
     const operationId = operationIdOf(botId) ?? mintAgentSessionOperationId(Date.now())

@@ -216,7 +216,7 @@ export function reserveGroupMailTurn(
     return
   }
   const bot = groups.runtime.bots.list().find((bot) => bot.id === member.botId)
-  if (!bot || bot.paused) {
+  if (!bot || bot.paused || member.paused === true) {
     throw new Error('This group bot is paused or unavailable.')
   }
   const botOf = (sessionId: string) =>

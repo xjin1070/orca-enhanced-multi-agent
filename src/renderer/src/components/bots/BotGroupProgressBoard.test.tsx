@@ -570,8 +570,34 @@ describe('bot progress view preference storage', () => {
     const activeCard = document.querySelector('[data-bot-progress-key="local:b"]')!
     expect(pausedCard.querySelector('[data-bot-paused-badge]')?.textContent).toContain('暂停中')
     expect(pausedCard.querySelector('[data-bot-paused-badge]')?.getAttribute('title')).toContain(
-      '保留在群聊中'
+      'Bot 已全局暂停'
     )
+    expect(
+      pausedCard.querySelector('[data-bot-paused-badge]')?.getAttribute('data-bot-paused-scope')
+    ).toBe('global')
     expect(activeCard.querySelector('[data-bot-paused-badge]')).toBeNull()
+  })
+
+  it('marks a member paused only in this group while the same Bot stays active elsewhere', () => {
+    const group = {
+      members: [
+        { botId: 'a', sessionId: 'session-scoped-a' },
+        { botId: 'b', sessionId: 'session-scoped-b', paused: true }
+      ]
+    } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
+    render(
+      <BotGroupProgressBoard
+        members={[alice, bob]}
+        reads={[read(alice, {}), read(bob, {})]}
+        group={group}
+      />
+    )
+    const aliceCard = document.querySelector('[data-bot-progress-key="local:a"]')!
+    const bobCard = document.querySelector('[data-bot-progress-key="local:b"]')!
+    const badge = bobCard.querySelector('[data-bot-paused-badge]')
+    expect(badge?.textContent).toContain('本群暂停')
+    expect(badge?.getAttribute('data-bot-paused-scope')).toBe('group')
+    expect(badge?.getAttribute('title')).toContain('其他群聊与 Home Chat 正常')
+    expect(aliceCard.querySelector('[data-bot-paused-badge]')).toBeNull()
   })
 })

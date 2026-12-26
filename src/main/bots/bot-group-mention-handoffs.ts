@@ -46,6 +46,7 @@ export async function handOffGroupMentions(
       room.members.some(
         (member) =>
           member.botId === botId &&
+          member.paused !== true &&
           (sessionId === undefined || member.sessionId === sessionId) &&
           (member.stoppedThroughSequence ?? 0) < rootSequence
       )

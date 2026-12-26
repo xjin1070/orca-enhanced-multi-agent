@@ -14,13 +14,16 @@ import { BotAvatar, BotAvatarTile } from './BotAvatar'
 export function BotGroupFaces({
   faces: layout,
   className,
-  slot = BOT_GROUP_FACE_SLOT
+  slot = BOT_GROUP_FACE_SLOT,
+  pausedBotIds
 }: {
   faces: readonly BotGroupFace<Bot>[]
   /** Sizes the slot the faces fill. */
   className: string
   /** The slot's side in px; the layout is drawn for BOT_GROUP_FACE_SLOT and scaled to it. */
   slot?: number
+  /** Members paused only in the group this row belongs to. */
+  pausedBotIds?: ReadonlySet<string>
 }): React.JSX.Element {
   const faces = scaleBotGroupFaces(layout, slot / BOT_GROUP_FACE_SLOT)
   return (
@@ -28,7 +31,8 @@ export function BotGroupFaces({
       {faces.map((face, index) => {
         const style = botGroupFaceStyle(face, faces.slice(index + 1))
         if ('member' in face.face) {
-          const paused = face.face.member.paused === true
+          const paused =
+            face.face.member.paused === true || pausedBotIds?.has(face.face.member.id) === true
           return (
             <React.Fragment key={face.key}>
               <BotAvatar

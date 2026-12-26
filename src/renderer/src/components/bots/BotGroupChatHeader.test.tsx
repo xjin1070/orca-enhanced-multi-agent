@@ -6,10 +6,14 @@ import { BotGroupChatHeader } from './BotGroupChatHeader'
 
 const mocks = vi.hoisted(() => ({
   openBotSettings: vi.fn(),
-  updateBot: vi.fn(async () => undefined)
+  updateBot: vi.fn(async () => undefined),
+  setGroupPaused: vi.fn(async () => undefined)
 }))
 vi.mock('./bot-settings-open', () => ({ openBotSettings: mocks.openBotSettings }))
 vi.mock('@/lib/bot-catalog', () => ({ updateBot: mocks.updateBot }))
+vi.mock('../../lib/bot-group-member-pause', () => ({
+  setBotGroupMemberPaused: mocks.setGroupPaused
+}))
 
 const members = [
   {
@@ -29,8 +33,26 @@ const members = [
     avatarColor: null,
     avatarOutfit: null,
     paused: true
+  },
+  {
+    id: 'gpt',
+    hostId: 'local',
+    name: 'Gptbot',
+    avatar: null,
+    avatarColor: null,
+    avatarOutfit: null,
+    paused: false
   }
 ] as unknown as Bot[]
+
+const group = {
+  id: 'g',
+  members: [
+    { botId: 'agy', sessionId: 'session-agy' },
+    { botId: 'claude', sessionId: 'session-claude' },
+    { botId: 'gpt', sessionId: 'session-gpt', paused: true }
+  ]
+} as unknown as Parameters<typeof BotGroupChatHeader>[0]['group']
 
 vi.mock('./use-bot-group-members', () => ({ useBotGroupMembers: () => members }))
 vi.mock('./BotGroupFaces', () => ({ BotGroupFaces: () => <span data-testid="faces" /> }))
@@ -47,7 +69,6 @@ afterEach(() => {
 describe('BotGroupChatHeader output filter', () => {
   it('shows All plus one clickable avatar chip per member and reports selection changes', () => {
     const onSelectBot = vi.fn()
-    const group = {} as Parameters<typeof BotGroupChatHeader>[0]['group']
     const { container, rerender } = render(
       <BotGroupChatHeader
         group={group}
@@ -65,6 +86,11 @@ describe('BotGroupChatHeader output filter', () => {
     expect(pausedChip.querySelector('[data-bot-member-paused-mark="claude"]')).toBeTruthy()
     expect(pausedChip.querySelector('[data-bot-member-paused-label="claude"]')?.textContent).toBe(
       '暂停中'
+    )
+    const scopedChip = screen.getByRole('button', { name: '只看 Gptbot 的输出' })
+    expect(scopedChip.querySelector('[data-bot-member-paused-mark="gpt"]')).toBeTruthy()
+    expect(scopedChip.querySelector('[data-bot-member-paused-label="gpt"]')?.textContent).toBe(
+      '本群暂停'
     )
     expect(
       screen
@@ -93,7 +119,6 @@ describe('BotGroupChatHeader output filter', () => {
 
   it('opens Bot settings from a member chip context menu without changing the output filter', async () => {
     const onSelectBot = vi.fn()
-    const group = {} as Parameters<typeof BotGroupChatHeader>[0]['group']
     render(
       <BotGroupChatHeader
         group={group}
@@ -108,5 +133,31 @@ describe('BotGroupChatHeader output filter', () => {
     fireEvent.click(settings)
     await waitFor(() => expect(mocks.openBotSettings).toHaveBeenCalledWith('agy'))
     expect(onSelectBot).not.toHaveBeenCalled()
+  })
+
+  it('offers a group-only pause action without calling the global bot update', async () => {
+    const onSelectBot = vi.fn()
+    render(
+      <BotGroupChatHeader
+        group={group}
+        title="测试群"
+        selectedBotId={null}
+        onSelectBot={onSelectBot}
+      />
+    )
+    fireEvent.contextMenu(screen.getByRole('button', { name: '只看 Agy 的输出' }))
+    const pauseHere = await screen.findByRole('menuitem', { name: '仅在当前群聊暂停' })
+    fireEvent.click(pauseHere)
+    await waitFor(() => expect(mocks.setGroupPaused).toHaveBeenCalledWith(group, 'agy', true))
+    expect(mocks.updateBot).not.toHaveBeenCalled()
+    expect(onSelectBot).not.toHaveBeenCalled()
+  })
+
+  it('shows resume for a member paused only in this group', async () => {
+    render(
+      <BotGroupChatHeader group={group} title="测试群" selectedBotId={null} onSelectBot={vi.fn()} />
+    )
+    fireEvent.contextMenu(screen.getByRole('button', { name: '只看 Gptbot 的输出' }))
+    expect(await screen.findByRole('menuitem', { name: '恢复当前群聊任务' })).toBeTruthy()
   })
 })

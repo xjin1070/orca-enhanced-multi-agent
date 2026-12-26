@@ -10,7 +10,9 @@ import {
   BotGroupRenameThread,
   BotGroupReorder
 } from '../../../../shared/bots/bot-group'
+import { BotGroupMemberPause } from '../../../../shared/bots/bot-group-command-schemas'
 import { discoverStoredBotGroups } from '../../../bots/bot-group-runtime-registry'
+import { setBotGroupMemberPaused } from '../../../bots/bot-group-member-pause'
 import { loadBotSubsystems } from '../../construction/bot-subsystems-slot'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import { defineMethod, type RpcContext } from '../core'
@@ -119,6 +121,18 @@ export const BOT_GROUP_METHODS = [
       assertRemoteRosterCaller(context, params.remoteBots)
       const groups = await botGroups(context.runtime)
       return { group: await groups.update(params) }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.members.pause',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupMemberPause,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      return { group: await setBotGroupMemberPaused(groups, params) }
     }
   }),
   defineMethod({

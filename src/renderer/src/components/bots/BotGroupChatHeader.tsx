@@ -49,6 +49,13 @@ export function BotGroupChatHeader({
             faces={botGroupFaces(members, botRefKey)}
             slot={24}
             className="size-pane-card-header"
+            pausedBotIds={
+              new Set(
+                group.members
+                  .filter((member) => member.paused === true)
+                  .map((member) => member.botId)
+              )
+            }
           />
         ) : null}
         <h2
@@ -91,13 +98,24 @@ export function BotGroupChatHeader({
           {members.map((bot) => {
             const selected = selectedBotId === bot.id
             const name = bot.name
+            const globallyPaused = bot.paused === true
+            const paused =
+              globallyPaused ||
+              group.members.find((member) => member.botId === bot.id)?.paused === true
+            const pausedLabel = globallyPaused ? '暂停中' : '本群暂停'
             return (
-              <BotGroupMemberContextMenu key={botRefKey(bot)} bot={bot}>
+              <BotGroupMemberContextMenu key={botRefKey(bot)} bot={bot} group={group}>
                 <button
                   type="button"
                   aria-pressed={selected}
                   aria-label={`只看 ${name} 的输出`}
-                  title={selected ? `取消筛选 ${name}，回到全部` : `只看 ${name} 的输出`}
+                  title={
+                    paused
+                      ? `${name} · ${pausedLabel}；${globallyPaused ? '所有群聊与 Home Chat 暂停参与新任务' : '仅当前群聊暂停参与新任务，其他群聊不受影响'}`
+                      : selected
+                        ? `取消筛选 ${name}，回到全部`
+                        : `只看 ${name} 的输出`
+                  }
                   onClick={() => onSelectBot(selected ? null : bot.id)}
                   className={cn(
                     'flex shrink-0 items-center gap-1 rounded-full border py-0.5 pl-0.5 pr-2 text-[11px] leading-4 transition-colors',
@@ -111,10 +129,10 @@ export function BotGroupChatHeader({
                       bot={bot}
                       className={cn(
                         'size-5 rounded-full text-[10px]',
-                        bot.paused && 'opacity-40 saturate-50'
+                        paused && 'opacity-40 saturate-50'
                       )}
                     />
-                    {bot.paused ? (
+                    {paused ? (
                       <span
                         aria-hidden
                         data-bot-member-paused-mark={bot.id}
@@ -125,12 +143,12 @@ export function BotGroupChatHeader({
                     ) : null}
                   </span>
                   <span className="max-w-28 truncate">{name}</span>
-                  {bot.paused ? (
+                  {paused ? (
                     <span
                       data-bot-member-paused-label={bot.id}
                       className="shrink-0 rounded bg-zinc-500/15 px-1 text-[9px] font-medium leading-4 text-zinc-600 dark:text-zinc-300"
                     >
-                      暂停中
+                      {pausedLabel}
                     </span>
                   ) : null}
                 </button>

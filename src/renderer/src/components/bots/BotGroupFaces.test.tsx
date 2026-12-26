@@ -28,4 +28,20 @@ describe('BotGroupFaces paused indicator', () => {
     expect(screen.getByTestId('avatar-Active').className).not.toContain('opacity-40')
     expect(screen.getAllByTestId(/^avatar-/)).toHaveLength(2)
   })
+
+  it('overlays the pause marker for a member paused only in this group without changing its global state', () => {
+    const member = { id: 'scoped', name: 'Scoped', paused: false } as Bot
+    render(
+      <BotGroupFaces
+        faces={botGroupFaces([member], (bot) => bot.id)}
+        className="size-7"
+        pausedBotIds={new Set(['scoped'])}
+      />
+    )
+    expect(screen.getByRole('img', { name: '暂停中' }).getAttribute('data-group-face-paused')).toBe(
+      'scoped'
+    )
+    expect(screen.getByTestId('avatar-Scoped').className).toContain('opacity-40')
+    expect(member.paused).toBe(false)
+  })
 })
