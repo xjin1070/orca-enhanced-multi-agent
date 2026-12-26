@@ -5,7 +5,9 @@ import { BotWorkForget, BotWorkList } from '../../../../shared/rpc-contract/bots
 import { botOfSession } from '../../../bots/bot-session-tabs'
 import {
   appendBotGroupTaskDecisionReport,
-  appendBotGroupTaskReport
+  appendBotGroupTaskReport,
+  appendBotGroupTaskReviewReport,
+  botGroupTaskReviewReportKey
 } from '../../../bots/bot-group-task-report'
 import { handOffGroupMentions } from '../../../bots/bot-group-mention-handoffs'
 import { runtimeBotGroups } from '../../../bots/bot-group-runtime'
@@ -199,22 +201,58 @@ export const BOT_WORK_METHODS = [
         throw new InvalidArgumentError(
           'Bots submit completed work as review; only the owner can accept it.'
         )
+      const delivery = params.delivery?.trim()
+      const becomesReview = (params.patch.status ?? task.status) === 'review'
+      if (delivery && !becomesReview)
+        throw new InvalidArgumentError(
+          'Pass delivery with status review, so the owner has acceptance content to locate.'
+        )
+      const nextRevision = task.revision + 1
+      const reviewKey = becomesReview
+        ? delivery
+          ? botGroupTaskReviewReportKey(params.taskId, nextRevision)
+          : `task-report:progress:${params.taskId}:${nextRevision}`
+        : undefined
+      const patch: Parameters<typeof updateTask>[1]['patch'] = {
+        ...params.patch,
+        ...(reviewKey
+          ? {
+              review: {
+                messageId: reviewKey,
+                operationId: reviewKey,
+                summary: delivery ?? '',
+                submittedAt: Date.now()
+              }
+            }
+          : {})
+      }
       const snapshot = updateTask(context.runtime, {
         groupId: room.group.id,
         taskId: params.taskId,
         expectedRevision: params.expectedRevision,
-        patch: params.patch
+        patch
       })
       const updated = snapshot.tasks.find((task) => task.id === params.taskId)
       if (updated) {
-        appendBotGroupTaskReport({
-          groups,
-          group: room.group,
-          bot,
-          sessionId: room.member.sessionId,
-          task: updated,
-          kind: 'progress'
-        })
+        if (delivery && reviewKey) {
+          appendBotGroupTaskReviewReport({
+            groups,
+            group: room.group,
+            bot,
+            sessionId: room.member.sessionId,
+            task: updated,
+            delivery
+          })
+        } else {
+          appendBotGroupTaskReport({
+            groups,
+            group: room.group,
+            bot,
+            sessionId: room.member.sessionId,
+            task: updated,
+            kind: 'progress'
+          })
+        }
       }
       return { snapshot }
     }

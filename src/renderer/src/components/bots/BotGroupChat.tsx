@@ -261,6 +261,19 @@ export function BotGroupChat({
     },
     [outputFilterBotId, workflow?.config.leadBotId]
   )
+  const locateTaskTurn = useCallback(
+    (operationId: string): boolean => {
+      if (outputFilterBotId !== null) {
+        setOutputFilterBotId(null)
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => taskListRef.current?.scrollToTurn(operationId))
+        })
+        return true
+      }
+      return taskListRef.current?.scrollToTurn(operationId) ?? false
+    },
+    [outputFilterBotId]
+  )
   const outputFilterActive = outputFilterBotId !== null
   const ownerRows = useMemo(
     () =>
@@ -419,6 +432,7 @@ export function BotGroupChat({
             files={groupFiles}
             fileContexts={fileContexts}
             onReferenceFile={referenceGroupFile}
+            onLocateTurn={locateTaskTurn}
           />
         ) : null}
         <NativeChatDockTranscript>

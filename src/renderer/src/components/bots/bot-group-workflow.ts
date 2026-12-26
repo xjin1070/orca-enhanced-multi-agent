@@ -284,7 +284,7 @@ export function workflowTaskPoolNotice(
       '同一任务只能被一个成员原子认领；认领失败的成员不要重复执行，可协助其他已认领任务。',
       '认领后开始执行：orca bot task update --task <taskId> --revision <最新revision> --status in_progress --progress 5',
       '执行中回写进度：orca bot task update --task <taskId> --revision <最新revision> --status in_progress --progress <0-100>',
-      '提交验收：orca bot task update --task <taskId> --revision <最新revision> --status review --progress 95，并在群里汇报交付物与验证结果。',
+      '提交验收：orca bot task update --task <taskId> --revision <最新revision> --status review --progress 95 --delivery "交付摘要、关键文件或链接、验证结果与复现命令"。--delivery 会生成群内验收内容，主人可一键定位。',
       '每次更新 revision 都会增加；下一次更新前先运行 orca bot tasks 读取最新 revision。',
       '〔任务池指令结束〕'
     ].join('\n')
@@ -299,7 +299,7 @@ export function workflowTaskPoolNotice(
     '子任务负责人用 orca bot tasks 查看、用 orca bot task update 回写 in_progress / blocked / review 和 progress；只有主人最终验收 done。',
     '统筹任务的进度由子任务按权重自动汇总，不能手动填写 --progress；主 Agent 只需跟踪子任务并在必要时更新统筹任务状态。',
     `开始统筹：orca bot task update --task ${task.id} --revision <最新revision> --status in_progress`,
-    `所有子任务完成后提交验收：orca bot task update --task ${task.id} --revision <最新revision> --status review，然后汇总交付物；仍有子任务未完成时后端会拒绝。`,
+    `所有子任务完成后提交验收：orca bot task update --task ${task.id} --revision <最新revision> --status review --delivery "最终交付摘要、文件或链接、验证结果"；--delivery 会生成主人可一键定位的验收内容，仍有子任务未完成时后端会拒绝。`,
     '〔任务池指令结束〕'
   ].join('\n')
 }

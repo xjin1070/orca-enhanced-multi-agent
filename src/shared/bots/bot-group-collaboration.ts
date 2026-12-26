@@ -19,6 +19,13 @@ export type BotGroupTaskFollowUp = {
   decidedAt?: number
   reportedToBotId?: string
 }
+export type BotGroupTaskReview = {
+  /** The visible group reply holding the Agent's delivered summary and verification evidence. */
+  messageId: string
+  operationId: string
+  summary: string
+  submittedAt: number
+}
 export type BotGroupTask = {
   id: string
   groupId: string
@@ -35,6 +42,8 @@ export type BotGroupTask = {
   parentTaskId: string | null
   createdAt: number
   updatedAt: number
+  /** Latest submitted acceptance content, used by the owner to locate the Agent's review reply. */
+  review?: BotGroupTaskReview
   /** Most recent owner review question and the assignee's decision report. */
   followUp?: BotGroupTaskFollowUp
   completedAt?: number
@@ -77,6 +86,7 @@ export type BotGroupTaskPatch = Partial<
     | 'priority'
     | 'parentTaskId'
     | 'followUp'
+    | 'review'
   >
 >
 export type BotPublicCard = {
@@ -220,7 +230,11 @@ export const BotGroupBotTaskClaim = lazyZodSchema(() =>
   })
 )
 export const BotGroupBotTaskUpdate = lazyZodSchema(() =>
-  BotGroupBotTaskClaim.extend({ patch: TaskPatch })
+  BotGroupBotTaskClaim.extend({
+    patch: TaskPatch,
+    /** Deliverable summary shown as the visible review submission and used as the acceptance anchor. */
+    delivery: z.string().trim().min(1).max(20_000).optional()
+  })
 )
 export const BotGroupTaskDelete = lazyZodSchema(() =>
   TaskId.extend({ expectedRevision: z.number().int().positive() })

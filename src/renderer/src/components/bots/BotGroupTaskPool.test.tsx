@@ -24,7 +24,8 @@ const pool = vi.hoisted(() => ({
   updateTask: vi.fn(async () => ({})),
   stopTask: vi.fn(async () => ({})),
   deleteTask: vi.fn(async () => ({})),
-  askTaskFollowUp: vi.fn(async () => ({}))
+  askTaskFollowUp: vi.fn(async () => ({})),
+  locateTurn: vi.fn(() => true)
 }))
 vi.mock('./bot-group-collaboration-store', () => ({
   useBotGroupCollaboration: () => ({ snapshot: pool.snapshot, error: undefined }),
@@ -237,14 +238,27 @@ describe('BotGroupTaskPool docked panel', () => {
         priority: 'normal',
         parentTaskId: 'task-parent',
         createdAt: 100,
-        updatedAt: 200
+        updatedAt: 200,
+        review: {
+          messageId: 'task-review:task-review:7',
+          operationId: 'task-review:task-review:7',
+          summary: '已交付接口说明、测试报告与验证命令',
+          submittedAt: 200
+        }
       }
     ]
     render(
-      <BotGroupTaskPool group={group} members={[{ id: 'bot-codex', name: 'Codex' }] as never} />
+      <BotGroupTaskPool
+        group={group}
+        members={[{ id: 'bot-codex', name: 'Codex' }] as never}
+        onLocateTurn={pool.locateTurn}
+      />
     )
     fireEvent.click(screen.getByRole('button', { name: /任务池/ }))
     expect(screen.getByRole('button', { name: '验收通过' })).toBeTruthy()
+    expect(screen.getByText(/已交付接口说明、测试报告与验证命令/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '定位验收内容' }))
+    expect(pool.locateTurn).toHaveBeenCalledWith('task-review:task-review:7')
     fireEvent.click(screen.getByRole('button', { name: '追加询问' }))
     fireEvent.change(screen.getByLabelText('追加询问 交付设计说明'), {
       target: { value: '为什么选这个方案？' }

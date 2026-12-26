@@ -210,9 +210,14 @@ export const BOT_WORK_HANDLERS: Record<string, CommandHandler> = {
     const revision = getOptionalStringFlag(flags, 'revision')
     const status = getOptionalStringFlag(flags, 'status')
     const progress = getOptionalNonNegativeIntegerFlag(flags, 'progress')
+    const delivery = getOptionalStringFlag(flags, 'delivery')?.trim()
     if (!revision) throw new Error('Pass --revision from `orca bot tasks`.')
-    if (!status && progress === undefined)
-      throw new Error('Pass --status in_progress|blocked|review and/or --progress 0..100.')
+    if (!status && progress === undefined && !delivery)
+      throw new Error(
+        'Pass --status in_progress|blocked|review, --progress 0..100 and/or --delivery.'
+      )
+    if (delivery && status && status !== 'review')
+      throw new Error('--delivery is only for submitting status review.')
     if (status && !['in_progress', 'blocked', 'review'].includes(status))
       throw new Error('Bot task status accepts in_progress, blocked or review.')
     const result = await callBots<{
@@ -221,7 +226,8 @@ export const BOT_WORK_HANDLERS: Record<string, CommandHandler> = {
       ...callerChat(),
       taskId,
       expectedRevision: Number(revision),
-      patch: { ...(status ? { status } : {}), ...(progress !== undefined ? { progress } : {}) }
+      patch: { ...(status ? { status } : {}), ...(progress !== undefined ? { progress } : {}) },
+      ...(delivery ? { delivery } : {})
     })
     const task = result.result.snapshot.tasks.find((value) => value.id === taskId)
     printResult(

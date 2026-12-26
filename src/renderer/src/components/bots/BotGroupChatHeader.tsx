@@ -23,7 +23,8 @@ export function BotGroupChatHeader({
   onSelectBot,
   files = [],
   fileContexts = NO_FILE_CONTEXTS,
-  onReferenceFile = () => false
+  onReferenceFile = () => false,
+  onLocateTurn
 }: {
   group: BotGroup
   title: string
@@ -33,6 +34,7 @@ export function BotGroupChatHeader({
   files?: readonly BotGroupPoolFile[]
   fileContexts?: GroupFileContexts
   onReferenceFile?: (path: string) => boolean
+  onLocateTurn?: (operationId: string) => boolean
 }): React.JSX.Element {
   const members = useBotGroupMembers(group)
   return (
@@ -56,7 +58,7 @@ export function BotGroupChatHeader({
         </h2>
         <BotGroupTraceModeControl />
         <div className="ml-auto mr-[9rem] flex shrink-0 items-center gap-1">
-          <BotGroupTaskPool group={group} members={members} />
+          <BotGroupTaskPool group={group} members={members} onLocateTurn={onLocateTurn} />
           <BotGroupFilePool files={files} contexts={fileContexts} onReference={onReferenceFile} />
         </div>
       </div>

@@ -4,6 +4,7 @@ import {
   ListTodo,
   Plus,
   RefreshCw,
+  Search,
   Square,
   Check,
   Edit3,
@@ -72,11 +73,13 @@ const GROUPS: readonly { key: string; title: string; statuses: BotGroupTaskStatu
 function TaskRow({
   group,
   task,
-  members
+  members,
+  onLocateTurn
 }: {
   group: BotGroup
   task: BotGroupTask
   members: readonly Bot[]
+  onLocateTurn?: (operationId: string) => boolean
 }): React.JSX.Element {
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(task.title)
@@ -95,6 +98,16 @@ function TaskRow({
     busy(collaborationActions.updateTask(group, task.id, task.revision, patch))
   }
   const stop = () => busy(collaborationActions.stopTask(group, task.id, task.revision))
+  const reviewOperationId =
+    task.status === 'review'
+      ? (task.review?.operationId ?? `task-report:progress:${task.id}:${task.revision}`)
+      : undefined
+  const locateReview = (): void => {
+    setError(null)
+    if (!reviewOperationId || !onLocateTurn?.(reviewOperationId)) {
+      setError('暂未找到这条任务的验收回复；请让负责人在群里说明交付内容，或重新提交验收。')
+    }
+  }
   const sendFollowUp = (): void => {
     const text = question.trim()
     if (!text || askPending) return
@@ -282,6 +295,14 @@ function TaskRow({
           <>
             <button
               type="button"
+              onClick={locateReview}
+              className="rounded border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+            >
+              <Search className="mr-0.5 inline size-2.5" />
+              定位验收内容
+            </button>
+            <button
+              type="button"
               onClick={() => update({ status: 'done' })}
               className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300"
             >
@@ -351,6 +372,17 @@ function TaskRow({
           {confirmDelete ? '确认删除' : '删除'}
         </button>
       </div>
+      {task.status === 'review' && task.review?.summary ? (
+        <div
+          data-task-review-summary={task.review.operationId}
+          className="mt-1.5 rounded-md border border-sky-500/25 bg-sky-500/[0.07] px-2 py-1 text-[10px] leading-4 text-sky-800 dark:text-sky-200"
+        >
+          <span className="font-medium">验收摘要：</span>
+          {task.review.summary.length > 240
+            ? `${task.review.summary.slice(0, 240)}…`
+            : task.review.summary}
+        </div>
+      ) : null}
       {task.followUp ? (
         <p
           data-task-follow-up-status={task.followUp.status}
@@ -516,10 +548,12 @@ function visibleRect(element: Element | null): RectLike | null {
 
 export function BotGroupTaskPool({
   group,
-  members
+  members,
+  onLocateTurn
 }: {
   group: BotGroup
   members: readonly Bot[]
+  onLocateTurn?: (operationId: string) => boolean
 }): React.JSX.Element {
   const { snapshot, error } = useBotGroupCollaboration(group)
   const leadCompletion = useBotGroupLeadCompletion(group.id)
@@ -1148,6 +1182,7 @@ export function BotGroupTaskPool({
                           group={group}
                           task={task}
                           members={members}
+                          onLocateTurn={onLocateTurn}
                         />
                       ))}
                     </ul>

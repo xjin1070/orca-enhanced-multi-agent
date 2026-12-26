@@ -31,7 +31,7 @@ export function formatBotGroupTaskReport(input: {
       '〔任务派发〕',
       `${actorName} 已将「${task.title}」分配给 ${assigneeName ?? '待认领成员'}。`,
       `状态：${status} · 进度：${task.progress}% · 任务 ID：${task.id}`,
-      '负责人请用 orca bot tasks 查看任务，执行中通过 orca bot task update 回写状态与进度；进度会自动在这里上报。'
+      '负责人请用 orca bot tasks 查看任务，执行中通过 orca bot task update 回写状态与进度；提交验收时使用 --status review --delivery "交付摘要、文件或链接、验证结果"，主人可一键定位你的验收内容。进度会自动在这里上报。'
     ].join('\n')
   }
   return [
@@ -128,6 +128,55 @@ export function appendBotGroupTaskDecisionReport(input: {
     groupId: group.id,
     author: { kind: 'bot', id: bot.id, name: bot.name },
     fromReports: true,
+    text,
+    createdAt: Date.now(),
+    turns: [
+      {
+        operationId: reportKey,
+        botId: bot.id,
+        botName: bot.name,
+        avatar: bot.avatar,
+        ...(bot.avatarColor ? { avatarColor: bot.avatarColor } : {}),
+        ...(bot.avatarOutfit ? { avatarOutfit: bot.avatarOutfit } : {}),
+        agent: bot.agent,
+        sessionId,
+        reply: text,
+        outcome: 'success' as const,
+        durationMs: 0
+      }
+    ]
+  })
+  groups.changed(group.id)
+  return stored
+}
+
+/** The visible reply key used for a task's review submission at a given revision. */
+export function botGroupTaskReviewReportKey(taskId: string, revision: number): string {
+  return `task-review:${taskId}:${revision}`
+}
+
+/** Append the assignee's detailed delivery summary as the exact content the owner reviews. */
+export function appendBotGroupTaskReviewReport(input: {
+  groups: BotGroupRuntime
+  group: BotGroup
+  bot: Bot
+  sessionId: string
+  task: BotGroupTask
+  delivery: string
+}): BotGroupMessage {
+  const { groups, group, bot, sessionId, task, delivery } = input
+  const reportKey = botGroupTaskReviewReportKey(task.id, task.revision)
+  const text = [
+    '〔提交验收〕',
+    `${bot.name} 已完成「${task.title}」并提交给主人验收。`,
+    `交付内容与验证结果：${delivery}`,
+    `任务 ID：${task.id} · revision ${task.revision} · 进度 ${task.progress}%`,
+    '主人可在任务池点击「定位验收内容」回到这条回复；确认后可验收通过，或选择追加询问继续与负责人讨论。'
+  ].join('\n')
+  const stored = groups.store.append({
+    id: reportKey,
+    groupId: group.id,
+    author: { kind: 'bot', id: bot.id, name: bot.name },
     text,
     createdAt: Date.now(),
     turns: [

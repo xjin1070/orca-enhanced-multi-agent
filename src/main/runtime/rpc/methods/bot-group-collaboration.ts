@@ -584,6 +584,12 @@ export function recordTaskFollowUpDecision(
     patch: {
       status: 'review',
       ...(task.progressMode === 'rollup' ? {} : { progress: 100 }),
+      review: {
+        messageId: `task-decision:${task.id}:${task.revision + 1}`,
+        operationId: `task-decision:${task.id}:${task.revision + 1}`,
+        summary: input.decision.trim(),
+        submittedAt: now
+      },
       followUp: {
         ...task.followUp,
         status: 'reported',

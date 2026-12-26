@@ -289,10 +289,11 @@ export const BOT_COMMAND_SPECS: CommandSpec[] = [
     summary:
       'Update this Bot’s assigned task status and reported progress with an optimistic revision check',
     usage:
-      'orca bot task update --task <task-id> --revision <revision> [--status in_progress|blocked|review] [--progress <0-100>] [--json]',
-    allowedFlags: [...GLOBAL_FLAGS, 'task', 'revision', 'status', 'progress'],
+      'orca bot task update --task <task-id> --revision <revision> [--status in_progress|blocked|review] [--progress <0-100>] [--delivery <delivered-summary-and-evidence>] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'task', 'revision', 'status', 'progress', 'delivery'],
     notes: [
       'Bots may move their own task to in_progress, blocked or review; final done acceptance belongs to the owner.',
+      'When submitting review, pass --delivery with the delivered summary, files or links, and verification evidence. It becomes a visible group reply and the owner can click 定位验收内容 to jump directly to it.',
       'Parent coordination tasks derive progress from weighted children and reject manual --progress.'
     ]
   },
