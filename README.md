@@ -1,6 +1,6 @@
 <h1 align="center">Orca-增强版-多agent协作</h1>
 
-<p align="center"><strong>Orca Enhanced - Multi-Agent Collaboration · v1.4.323-pre.1</strong></p>
+<p align="center"><strong>Orca Enhanced - Multi-Agent Collaboration · v1.4.324-pre.1</strong></p>
 
 <p align="center">
   <a href="https://github.com/xjin1070/orca-enhanced-multi-agent/releases"><img src="https://img.shields.io/github/v/release/xjin1070/orca-enhanced-multi-agent?include_prereleases&label=%E4%B8%8B%E8%BD%BD%20Release&color=08C" alt="下载 Release" /></a>
@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/license-MIT-08C" alt="License: MIT" />
 </p>
 
-> 基于 StablyAI Orca `v1.4.322` 的社区增强分支。当前 `v1.4.323-pre.1` 是预发布版本，下载由本仓库 Release 提供，不是官方 Orca 安装包；源码与许可证归属见文末。
+> 基于 StablyAI Orca `v1.4.323` 的社区增强分支。当前 `v1.4.324-pre.1` 是预发布版本，下载由本仓库 Release 提供，不是官方 Orca 安装包；源码与许可证归属见文末。
 
 ## 下载 / Download
 
@@ -16,19 +16,21 @@
 
 预发布构建目标：
 
-- `Orca-Enhanced-v1.4.323-pre.1-win-x64-portable.zip`
-- `Orca-Enhanced-Setup-v1.4.323-pre.1.exe`
+- `Orca-Enhanced-v1.4.324-pre.1-win-x64-portable.zip`
+- `Orca-Enhanced-Setup-v1.4.324-pre.1.exe`
 
 - 协作版与官方 Orca 可以并存：原版显示 `Orca`，协作版显示 `Orca 协作版`，使用独立 profile、窗口标题与 AppUserModelId。
 - Windows 安装器由便携包封装，未做商业代码签名；首次运行可能显示 SmartScreen 提示。
 
-## v1.4.323-pre.1 增强内容
+## v1.4.324-pre.1 增强内容
 
 - **提示词书架**：输入框底栏提供个人提示词库与当前群共享模板，支持新建、编辑、搜索、标签、置顶、删除、草稿快照保护和光标插入。
 - **群聊协作模式**：自由讨论、主 Agent 统筹、成员自主认领、并行评比、严格省流；工作流栏与输入区、正文列宽保持一致。
 - **群任务池**：SQLite 持久化、版本冲突校验、后端长轮询、Bot 自助创建／认领／回写命令；可拖动、固定、缩放并合并到右侧协作区，支持主题化下拉框与二次确认删除。
 - **自动进度与主 Agent 派工**：统筹父任务按子任务权重自动汇总，子任务生命周期强制 0／≥95／100；提供主 Agent 创建子任务命令与提示词。人工纠偏通过重新发布需求，不再手动拖父任务进度。
 - **真实运行状态**：Agent 卡片绿点、运行图标与实时计数绑定真实会话状态；主 Agent 最终回复和完成后高亮会同时提示任务池与输入区。
+- **验收追加询问与定位**：待验收任务可向负责人追加询问，负责人在群内讨论、自主决策并上报主 Agent；主 Agent 可继续派发新任务。进度自动回传群聊，验收卡片显示摘要并可一键定位到负责人提交的具体回复。
+- **群级暂停**：支持全局暂停 Bot，或仅在当前群聊暂停某个 Agent；头像与协作卡片同步显示「暂停中／本群暂停」。
 - **主 Agent 最终汇总**：所有成员结束后在输入框上方持续显示主 Agent 最终输出，使用原生 Markdown 渲染、可收起、可定位原文并短暂高亮来源回合。
 - **运行中任务导航**：只定位仍在运行的 Agent 任务，上下箭头在运行中回合间切换，已结束任务不作为目标。
 - **群文件池**：汇集当前群 Agent 最终回复中明确交付的输出文件，支持去重、按来源排序、预览、复制路径、引用到输入框，以及在资源管理器中定位。
@@ -49,7 +51,7 @@
 ## 分支与来源
 
 - 开发及默认分支：[poc/bot-group-enhanced](https://github.com/xjin1070/orca-enhanced-multi-agent)。
-- 当前版本基于上游 `v1.4.322`，保留完整上游源码、MIT 许可证和原作者署名。
+- 当前版本基于上游 `v1.4.323`，保留完整上游源码、MIT 许可证和原作者署名。
 - 上游源码：[StablyAI Orca](https://github.com/stablyai/orca)。
 - 本仓库不包含任何第三方增强插件代码或个人运行配置。
 

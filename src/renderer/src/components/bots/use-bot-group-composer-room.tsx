@@ -21,7 +21,7 @@ import { useNativeChatHostOutage } from '../native-chat/host-access/use-native-c
 import { useNativeChatHostOutageNotice } from '../native-chat/host-access/use-native-chat-host-outage-notice'
 import { subscribeToNativeChatComposerDraft } from '../native-chat/drafts/native-chat-composer-draft-store'
 import { readNativeChatDraftCache } from '../native-chat/drafts/native-chat-draft-views'
-import { BotAvatar } from './BotAvatar'
+import { BotAvatar } from './avatars/BotAvatar'
 import { BotGroupReplyPicker } from './BotGroupReplyPicker'
 import { useBotGroupWorkflow } from './bot-group-workflow'
 

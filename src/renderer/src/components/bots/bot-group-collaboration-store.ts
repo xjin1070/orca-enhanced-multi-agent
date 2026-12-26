@@ -1,3 +1,4 @@
+import type { RpcMethodName } from '../../../../shared/rpc-contract/rpc-params-catalog.generated'
 import { useEffect, useSyncExternalStore } from 'react'
 import { callBotRpc } from '@/lib/bot-hosts'
 import type { BotGroup } from '../../../../shared/bots/bot-group'
@@ -83,7 +84,7 @@ export async function refreshBotGroupCollaboration(groupId: string): Promise<voi
 
 async function mutate(
   group: BotGroup,
-  method: string,
+  method: RpcMethodName,
   params: Record<string, unknown>
 ): Promise<BotGroupCollaborationSnapshot | null> {
   try {

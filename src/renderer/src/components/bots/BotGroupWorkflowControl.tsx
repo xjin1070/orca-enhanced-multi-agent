@@ -21,7 +21,7 @@ import {
   useBotGroupWorkflow,
   type BotGroupWorkflowMode
 } from './bot-group-workflow'
-import { BotAvatar } from './BotAvatar'
+import { BotAvatar } from './avatars/BotAvatar'
 
 /** Header selector for the experimental collaboration convention of this group. */
 export function BotGroupWorkflowControl({

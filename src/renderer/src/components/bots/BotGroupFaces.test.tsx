@@ -5,7 +5,7 @@ import type { Bot } from '../../../../shared/bot-types'
 import { botGroupFaces } from '../../../../shared/bots/bot-group-face-layout'
 import { BotGroupFaces } from './BotGroupFaces'
 
-vi.mock('./BotAvatar', () => ({
+vi.mock('./avatars/BotAvatar', () => ({
   BotAvatar: ({ bot, className }: { bot: Bot; className?: string }) => (
     <span data-testid={`avatar-${bot.name}`} className={className} />
   ),

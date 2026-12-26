@@ -54,6 +54,7 @@ export function BotGroupMessageList({
   isFollowingEnd,
   readerAtEnd,
   leaveEnd,
+  showLatest,
   ownerRows,
   roomContext,
   fileContexts,
@@ -79,6 +80,8 @@ export function BotGroupMessageList({
   isFollowingEnd: () => boolean
   readerAtEnd: () => boolean
   leaveEnd: () => void
+  /** Set while a notification click waits for the newest posts instead of the saved position. */
+  showLatest: (() => void) | null
   ownerRows: ReadonlyMap<string, NativeChatMessage>
   roomContext: BotGroupFileContext | null
   fileContexts: ReadonlyMap<string, BotGroupFileContext>
@@ -208,6 +211,12 @@ export function BotGroupMessageList({
   // Restore only once the virtualizer itself has attached its scrollElement (after commit 2's
   // layout effect); before attachment getOffsetForIndex returns [0, 'start'].
   const attachedScrollElement = virtualizer.scrollElement
+  useEffect(() => {
+    if (showLatest && isVisible && attachedScrollElement && messages.length > 0) {
+      restoredAnchorRef.current = true
+      showLatest()
+    }
+  }, [attachedScrollElement, isVisible, messages.length, showLatest])
   useEffect(() => {
     if (restoredAnchorRef.current || !isVisible || messages.length === 0) {
       return

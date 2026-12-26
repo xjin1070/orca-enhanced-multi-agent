@@ -56,7 +56,7 @@ const group = {
 
 vi.mock('./use-bot-group-members', () => ({ useBotGroupMembers: () => members }))
 vi.mock('./BotGroupFaces', () => ({ BotGroupFaces: () => <span data-testid="faces" /> }))
-vi.mock('./BotAvatar', () => ({
+vi.mock('./avatars/BotAvatar', () => ({
   BotAvatar: ({ bot }: { bot: Bot }) => <span data-testid={`avatar-${bot.name}`} />
 }))
 vi.mock('./BotGroupTraceModeControl', () => ({ BotGroupTraceModeControl: () => null }))
