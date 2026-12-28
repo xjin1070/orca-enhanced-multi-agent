@@ -37,20 +37,29 @@ export function stopBotGroup(
         })
       }
     }
-    groups.store.put({
-      ...group,
-      revision: group.revision + 1,
-      ...(threadId
-        ? {
-            threads: group.threads?.map((thread) =>
-              thread.id === threadId ? { ...thread, members } : thread
-            )
-          }
-        : { members })
+    const stopped = previous.members.filter(stopping)
+    groups.store.transaction(() => {
+      groups.store.put({
+        ...group,
+        revision: group.revision + 1,
+        ...(threadId
+          ? {
+              threads: group.threads?.map((thread) =>
+                thread.id === threadId ? { ...thread, members } : thread
+              )
+            }
+          : { members })
+      })
+      // The durable stop fence and abandonment commit together. These seats' outstanding operations
+      // end here even when a cancel call later fails or finds no active turn; no ack may consume them.
+      groups.db.abandonTeamMemberBatches({
+        groupId: group.id,
+        memberIds: stopped.map(({ sessionId }) => sessionId),
+        now: Date.now()
+      })
     })
     groups.changed(group.id)
     const host = await requireStructuredHost(groups.runtime)
-    const stopped = previous.members.filter(stopping)
     const cancelled = await Promise.all(
       stopped.map(({ sessionId }) =>
         host.cancel(
@@ -101,6 +110,12 @@ async function returnStoppedQueuedCards(
     if (stopped.length === 0) {
       continue
     }
+    groups.db.abandonTeamMemberBatches({
+      groupId,
+      memberIds: [sessionId],
+      operationIds: stopped.map(({ operationId }) => operationId),
+      now: Date.now()
+    })
     const { posts = [], commands = [] } = Object.groupBy(stopped, ({ command }) =>
       command ? 'commands' : 'posts'
     )

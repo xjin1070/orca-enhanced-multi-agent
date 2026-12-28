@@ -123,9 +123,19 @@ export async function sendGroupTurnInMode(
       ...send,
       turn: { ...send.turn, delivery, ...(delivery === 'now' ? { steerIntoTurnItemId } : {}) }
     })
-  const outcome = await sendAs(steerIntoTurnItemId ? 'now' : 'queue')
+  // An explicit steer after an owner-confirmed interrupt reaches an idle session and must start its new turn.
+  let startAfterInterrupt = false
+  if (!steerIntoTurnItemId && message.followUps === 'steer' && !run) {
+    startAfterInterrupt = await host
+      .journalReads(sessionId)
+      .then((reads) => reads.runningRequest())
+      .then((running) => running === null || running === undefined)
+      .catch(() => false)
+  }
+  const deliverNow = Boolean(steerIntoTurnItemId || startAfterInterrupt)
+  const outcome = await sendAs(deliverNow ? 'now' : 'queue')
   return outcome.kind === 'refused' && isReusedOperationRefusal(outcome.refusal)
-    ? sendAs(steerIntoTurnItemId ? 'queue' : 'now')
+    ? sendAs(deliverNow ? 'queue' : 'now')
     : outcome
 }
 

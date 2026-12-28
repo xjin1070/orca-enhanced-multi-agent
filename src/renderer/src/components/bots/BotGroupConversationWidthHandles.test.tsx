@@ -28,6 +28,10 @@ it('clamps conversation width and maps either edge keyboard keys to outward wide
     BOT_GROUP_CONVERSATION_MAX_WIDTH
   )
   expect(botGroupConversationWidthForKey('Enter', 900, 'right')).toBeNull()
+  // The visible maximum is the available chat pane width, not a fixed pixel cap.
+  expect(clampBotGroupConversationWidth(99999, 2480)).toBe(2480)
+  expect(botGroupConversationWidthForKey('End', 1800, 'right', false, 2480)).toBe(2480)
+  expect(botGroupConversationWidthForKey('ArrowRight', 1800, 'right', false, 2480)).toBe(1816)
 })
 
 it('drags and keys the centered content column without any sidebar width input', () => {
@@ -72,4 +76,50 @@ it('drags and keys the centered content column without any sidebar width input',
   expect(onChange).toHaveBeenLastCalledWith(816)
   fireEvent.pointerUp(window)
   expect(screen.getAllByRole('separator')).toHaveLength(2)
+})
+
+it('lets either handle widen past 1800px to fill a wide full-screen chat pane', () => {
+  const original = HTMLElement.prototype.getBoundingClientRect
+  const rect = (width: number): DOMRect =>
+    ({
+      width,
+      height: 900,
+      left: 0,
+      top: 0,
+      right: width,
+      bottom: 900,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    }) as DOMRect
+  HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute('data-bot-conversation-width-overlay')) return rect(2480)
+    if (this.hasAttribute('data-bot-conversation-width-column')) return rect(1800)
+    return original.call(this)
+  }
+  try {
+    const onChange = vi.fn()
+    const view = render(<BotGroupConversationWidthHandles width={1800} onChange={onChange} />)
+    const overlay = view.container.querySelector('[data-bot-conversation-width-overlay]')!
+    expect(overlay.getAttribute('data-bot-conversation-available-width')).toBe('2480')
+    const right = view.container.querySelector(
+      '[data-bot-conversation-width-handle="right"]'
+    ) as HTMLElement
+    const left = view.container.querySelector(
+      '[data-bot-conversation-width-handle="left"]'
+    ) as HTMLElement
+    expect(right.getAttribute('aria-valuemax')).toBe('2480')
+    fireEvent.keyDown(right, { key: 'End' })
+    expect(onChange).toHaveBeenLastCalledWith(2480)
+    fireEvent.pointerDown(right, { button: 0, clientX: 1800 })
+    fireEvent.pointerMove(window, { clientX: 2500 })
+    expect(onChange).toHaveBeenLastCalledWith(2480)
+    fireEvent.pointerUp(window)
+    fireEvent.pointerDown(left, { button: 0, clientX: 0 })
+    fireEvent.pointerMove(window, { clientX: -700 })
+    expect(onChange).toHaveBeenLastCalledWith(2480)
+    fireEvent.pointerUp(window)
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = original
+  }
 })

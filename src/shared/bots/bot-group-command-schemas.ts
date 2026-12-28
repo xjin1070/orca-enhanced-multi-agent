@@ -65,6 +65,7 @@ export const BotGroupSend = lazyZodSchema(() =>
     threadId: Room.shape.threadId,
     messageId: z.string().uuid(),
     followUps: z.enum(['steer', 'queue']).optional(),
+    followUpDelivery: z.enum(['steer', 'queue', 'interrupt']).optional(),
     text: z.string().trim().max(100_000),
     images: z
       .array(z.string().min(1).max(4096))
@@ -94,3 +95,51 @@ export const BotGroupRenameThread = lazyZodSchema(() =>
 )
 
 export const BotGroupDelete = GroupId
+
+/** SHA-256 of the backup directory's exact manifest.json bytes; pins the snapshot a dry-run verified. */
+const MigrationBackupDigest = z.string().regex(/^[a-f0-9]{64}$/)
+const MigrationPlanPayload = lazyZodSchema(() =>
+  z.object({
+    version: z.literal(1),
+    groupId: z.string().min(1),
+    groupName: z.string(),
+    expectedRevision: z.number().int().positive(),
+    existingSeatSessionIds: z.array(z.string()).max(0),
+    legacyMembers: z
+      .array(z.object({ botId: z.string().min(1), sessionId: z.string().min(1) }))
+      .min(1)
+      .max(256),
+    memoryPolicy: z.literal('empty'),
+    backupPath: z.string().trim().min(1).max(4096),
+    backupDigest: MigrationBackupDigest,
+    createdAt: z.number().finite()
+  })
+)
+/** Owner-only dry-run: verifies a backup directory and plans seats without writing anything. */
+export const BotGroupSeatMigrationPlanRequest = lazyZodSchema(() =>
+  GroupId.extend({
+    memoryPolicy: z.literal('empty'),
+    backupPath: z.string().trim().min(1).max(4096)
+  })
+)
+/** Owner-only execution of a plan returned by the dry-run, re-verified against live state before switching. */
+export const BotGroupSeatMigrationExecute = lazyZodSchema(() =>
+  z.object({ plan: MigrationPlanPayload })
+)
+
+/** Test-build only: enqueue a synthetic structured mailbox turn when ORCA_TEAM_MAIL_DRILL=deliver. */
+export const BotGroupMailDrill = lazyZodSchema(() =>
+  GroupId.extend({ botId: z.string().min(1), text: z.string().min(1).max(4000) })
+)
+
+/** Read-only original team events for one member, paginated ascending by seq. */
+export const BotGroupTeamContextOriginals = lazyZodSchema(() =>
+  GroupId.extend({
+    memberId: z.string().min(1),
+    roomId: z.string(),
+    botId: z.string().min(1).optional(),
+    fromSeq: z.number().int().positive(),
+    throughSeq: z.number().int().nonnegative().optional(),
+    limit: z.number().int().min(1).max(200).optional()
+  })
+)

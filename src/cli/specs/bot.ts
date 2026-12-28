@@ -260,11 +260,24 @@ export const BOT_COMMAND_SPECS: CommandSpec[] = [
     summary:
       'Update this Bot’s assigned task status and reported progress with an optimistic revision check',
     usage:
-      'orca bot task update --task <task-id> --revision <revision> [--status in_progress|blocked|review] [--progress <0-100>] [--delivery <delivered-summary-and-evidence>] [--json]',
-    allowedFlags: [...GLOBAL_FLAGS, 'task', 'revision', 'status', 'progress', 'delivery'],
+      'orca bot task update --task <task-id> --revision <revision> [--status in_progress|blocked|review|failed] [--progress <0-100>] [--error <what-failed> --solution <how-to-recover>] [--delivery <markdown-report> | --delivery-file <report.md>] [--artifact <path-or-url>]... [--json]',
+    allowedFlags: [
+      ...GLOBAL_FLAGS,
+      'task',
+      'revision',
+      'status',
+      'progress',
+      'error',
+      'solution',
+      'delivery',
+      'delivery-file',
+      'artifact'
+    ],
+    repeatableFlags: ['artifact'],
     notes: [
-      'Bots may move their own task to in_progress, blocked or review; final done acceptance belongs to the owner.',
-      'When submitting review, pass --delivery with the delivered summary, files or links, and verification evidence. It becomes a visible group reply and the owner can click 定位验收内容 to jump directly to it.',
+      'Bots may move their own task to in_progress, blocked, review or failed; final done acceptance belongs to the owner. When status is failed, pass both --error (actual error/symptom) and --solution (concrete recovery steps); the owner sees 异常 with both texts and can click 继续任务.',
+      'When submitting review, pass a detailed Markdown delivery report with --delivery or --delivery-file <report.md>. Include what changed, implementation details, test commands, actual results, risks and remaining items; the full report is stored and shown in the group and task acceptance details.',
+      'Repeat --artifact <path-or-url> for delivered files, directories, screenshots, logs or links. Relative paths resolve against the current directory; the owner sees the resolved list with the report. The owner can expand acceptance details or click 定位验收内容 to jump to the group reply.',
       'Parent coordination tasks derive progress from weighted children and reject manual --progress.'
     ]
   },

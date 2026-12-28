@@ -45,6 +45,8 @@ export function botTurnMemoryReceipt(
 export async function writeBotTurnMemoryReceipt(
   turn: {
     botId: string
+    /** Baseline owner key; absent on legacy receipts where botId is the owner. */
+    memoryOwnerKey?: string
     sessionId: string
     turnId: string
     items: readonly AgentJournalRenderItem[]
@@ -61,7 +63,7 @@ export async function writeBotTurnMemoryReceipt(
     !writeNote ||
     !turn.before ||
     !turn.edited ||
-    record.changedBesides(turn.botId, turn.sessionId, turn.before.version)
+    record.changedBesides(turn.memoryOwnerKey ?? turn.botId, turn.sessionId, turn.before.version)
   ) {
     return
   }

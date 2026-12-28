@@ -5,6 +5,8 @@ import type { BotRunFields } from './bot-run-message-body'
 
 export type BotSessionStart = {
   sessionId?: string
+  /** Use this folder workspace rather than the shared Bot Home (private group seat homes). */
+  seatWorktree?: string
   message?: { text: string; clientMessageId: string; run?: BotRunFields }
   /** Background work that cancels instead of installing the host once it is shutting down. */
   refuseDuringShutdown?: true

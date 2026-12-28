@@ -105,6 +105,7 @@ export async function sendBotGroupMessage(
         author: { kind: 'owner' },
         text: input.text,
         ...(input.followUps ? { followUps: input.followUps } : {}),
+        ...(input.followUpDelivery ? { followUpDelivery: input.followUpDelivery } : {}),
         ...(images.length > 0 ? { images } : {}),
         ...(command ? { command } : {}),
         createdAt: Date.now(),

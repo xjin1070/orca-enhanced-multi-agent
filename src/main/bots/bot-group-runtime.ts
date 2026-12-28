@@ -51,6 +51,7 @@ import {
   groupPeerScope,
   narrowGroupMailBatch,
   recordGroupWorker,
+  prepareGroupMailBody,
   reserveGroupMailTurn,
   type GroupPeerScope
 } from './bot-group-peer-requests'
@@ -111,6 +112,7 @@ export function botGroupRoomOfSession(runtime: OrcaRuntimeService, sessionId: st
 export function botMailOwner(runtime: OrcaRuntimeService): StructuredMailOwner {
   return {
     mailHeld: (id, mailbox) => groupMailHeld(runtime, id, mailbox),
+    prepareBody: (input) => prepareGroupMailBody(runtimeBotGroups(runtime), input),
     beforeSend: (input) =>
       isBotGroupMemberSession(input.sessionId) && runtimeBotGroups(runtime).reserveMailTurn(input),
     narrowBatch: (sessionId, messages, mailbox) => {

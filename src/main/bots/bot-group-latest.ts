@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: reply intent, recovery drain, and settlement share ownership maps and must change together. */
 import { setTimeout as sleep } from 'node:timers/promises'
 // A room's newest post, for its sidebar row, when a member finishes a reply; the owner's send stamps its own.
 import {
@@ -8,6 +9,7 @@ import {
   isBotGroupMemberSession
 } from '../../shared/bots/bot-group'
 import { isQuietBotResult } from '../../shared/bot-quiet-result'
+import type { AgentTurnOutcome } from '../../shared/agent-status/lifecycle/agent-turn-outcome'
 import { botWorkAllowed, botWorkAttempt } from '../runtime/construction/bot-work-allowed'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { BotGroupReplyIntent } from '../runtime/orchestration/db/bot-groups/bot-group-reply-intents-db'
@@ -23,6 +25,7 @@ import {
 import { handOffGroupMentions } from './bot-group-mention-handoffs'
 import { settleContinuedGroupTurns } from './bot-group-continued-turns'
 import { botGroupRoomTakesOver } from './bot-group-follow-up-delivery'
+import { acknowledgeNativeTeamContext, withholdNativeCompletion } from './bot-group-native-fault'
 
 const owners = new WeakMap<BotGroupRuntime, () => boolean>()
 const drains = new WeakMap<BotGroupRuntime, { retry: boolean; wakes: boolean }>()
@@ -32,6 +35,27 @@ const turnKey = (sessionId: string, turnId: string) => JSON.stringify([sessionId
 
 function current(groups: BotGroupRuntime): boolean {
   return !isHostShuttingDown() && (owners.get(groups)?.() ?? true)
+}
+
+/**
+ * Terminal verdict of the turn that owns this operation, when that turn cannot consume its frozen
+ * batch. A transient or unclassified ending (`unconfirmed`, missing verdict, non-final turn) stays
+ * prepared for recovery; either terminal state below refuses every ack for this operation.
+ */
+export function unconsumedTeamBatchState(
+  ended: { completed: boolean; outcome?: AgentTurnOutcome } | null,
+  endsHere: boolean
+): 'failed' | 'abandoned' | null {
+  if (!ended || !endsHere) return null
+  if (ended.outcome === 'failure') return 'failed'
+  if (
+    ended.outcome === 'cancellation' ||
+    ended.outcome === 'interruption' ||
+    ended.outcome === 'superseded'
+  ) {
+    return 'abandoned'
+  }
+  return null
 }
 
 /** A member's turn `turnId` ended: if it finished with a reply, that reply is the room's newest
@@ -218,6 +242,7 @@ async function settleReply(
           ...botGroupTurnEndFields(row.body)
         }
       : null
+  withholdNativeCompletion(ended)
   // A person post that joined a turn a person's post opened takes its reply from there on.
   const takesOver = botGroupRoomTakesOver(groups, { groupId, threadId })
   const operationId = ended ? botGroupAnsweredOperation(snapshot, ended.itemId, takesOver) : null
@@ -226,6 +251,8 @@ async function settleReply(
   const turn = message?.turns.find(
     (candidate) => candidate.operationId === operationId && candidate.sessionId === sessionId
   )
+  // Recovery wakes may settle any mailbox turn, not only follow-up rows. Follow-up placement
+  // below stays keyed to message.mailFollowUp, and terminal handling is shared with live turns.
   if (
     !operationId ||
     !ended ||
@@ -235,7 +262,7 @@ async function settleReply(
     message.threadId !== threadId ||
     turn.revoked ||
     (owner && owner.member.botId !== turn.botId) ||
-    (wakeOperation && !message.mailFollowUp)
+    (wakeOperation && !message.mailFollowUp && turn.mailbox !== true)
   ) {
     return
   }
@@ -258,6 +285,8 @@ async function settleReply(
       ? null
       : { after: Math.max(message.sequence, anchor), reply: at, tie: reply }
   const nextReply = finished?.text ?? null
+  const teamContextEnabled = process.env.ORCA_TEAM_CONTEXT_V1 === '1'
+  const unconsumedState = teamContextEnabled ? unconsumedTeamBatchState(ended, endsHere) : null
   let changed = false
   groups.store.transaction(() => {
     changed =
@@ -303,9 +332,29 @@ async function settleReply(
       changed =
         groups.store.setLatest(groupId, latest, place ?? { after, reply }) || !!place || changed
     }
+    if (unconsumedState) {
+      // The reply record and the refusal verdict commit together; the cursor stays where it was.
+      groups.db.terminateUnconsumedTeamMemberBatch({
+        operationId,
+        groupId,
+        memberId: sessionId,
+        state: unconsumedState,
+        now: Date.now()
+      })
+    }
   })
   if (changed) {
     groups.changed(groupId)
+  }
+  // Only an explicitly successful final turn consumes its batch. Failed, cancelled and superseded
+  // turns were recorded terminally above; unclassified endings stay prepared for recovery.
+  if (teamContextEnabled && ended.completed && ended.outcome === 'success' && endsHere) {
+    acknowledgeNativeTeamContext(groups, {
+      groupId,
+      memberId: sessionId,
+      operationId,
+      messageId: message.id
+    })
   }
   if (finished) {
     await handOffGroupMentions(groups, message, turn, finished, isCurrent)

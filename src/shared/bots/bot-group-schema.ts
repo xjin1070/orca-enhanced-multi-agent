@@ -134,6 +134,8 @@ export const BotGroupMessageSchema = lazyZodSchema(() =>
     text: z.string(),
     /** Keep the sender's choice across remote delivery and pending-send recovery. */
     followUps: z.enum(['steer', 'queue']).optional().catch(undefined),
+    /** What actually happened to a busy recipient: injected into its turn, interrupted then sent, or queued. */
+    followUpDelivery: z.enum(['steer', 'queue', 'interrupt']).optional().catch(undefined),
     images: z.array(BotGroupMessageImageSchema).optional(),
     /** The post is this command, which each turn runs instead of reading the room. */
     command: AgentJournalMessageCommandSchema.optional().catch(undefined),

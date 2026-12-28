@@ -12,20 +12,24 @@ import { requiredString } from './rpc-param-primitives'
 export const AgentListParams = lazyZodSchema(() =>
   z.object({
     worktreeId: z.string().min(1).optional(),
-    state: z.enum(AGENT_STATUS_STATES).optional()
+    state: z.enum(AGENT_STATUS_STATES).optional(),
+    /** The CLI's injected agent session; bot group seats may not list unrelated chats. */
+    callerSessionId: z.string().min(1).optional()
   })
 )
 
 export const AgentShowParams = lazyZodSchema(() =>
   z.object({
-    id: requiredString('Missing agent ID')
+    id: requiredString('Missing agent ID'),
+    callerSessionId: z.string().min(1).optional()
   })
 )
 
 export const AgentReadParams = lazyZodSchema(() =>
   z.object({
     id: requiredString('Missing agent ID'),
-    limit: z.number().int().positive().max(AGENT_READ_MAX_LIMIT).optional()
+    limit: z.number().int().positive().max(AGENT_READ_MAX_LIMIT).optional(),
+    callerSessionId: z.string().min(1).optional()
   })
 )
 
@@ -34,7 +38,8 @@ export const AgentSendParams = lazyZodSchema(() =>
     id: requiredString('Missing agent ID'),
     text: requiredString('Missing message text'),
     /** Steer the running turn instead of queueing behind it. */
-    now: z.boolean().optional()
+    now: z.boolean().optional(),
+    callerSessionId: z.string().min(1).optional()
   })
 )
 
@@ -46,6 +51,7 @@ export const AgentWaitParams = lazyZodSchema(() =>
         isOrchestrationRetryRequestId,
         'The receipt is the request ID `orca agent send` printed'
       ),
-    timeoutMs: z.number().int().positive().max(AGENT_WAIT_MAX_MS).optional()
+    timeoutMs: z.number().int().positive().max(AGENT_WAIT_MAX_MS).optional(),
+    callerSessionId: z.string().min(1).optional()
   })
 )

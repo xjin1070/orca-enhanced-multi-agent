@@ -22,6 +22,7 @@ import { resolveClaudeAcquisitionError } from './claude-structured-session-close
 import * as startupExit from '../startup/claude-structured-session-startup-exit'
 import { readClaudeTranscriptEntryUuid } from '../../transcripts/claude-transcript-entry-uuid'
 import { claudeTurnResumePointWriter } from '../turns/claude-structured-resume-point'
+import { applyClaudeNativeTurnFault } from '../turns/claude-native-turn-fault'
 import { withAgentSessionCreatePhase } from '../../../observability/agent-session-instrumentation'
 import {
   resolveClaudeAcquisitionLaunch,
@@ -72,7 +73,6 @@ export async function acquireClaudeSession(
     () => (liveSession && sessions.get(sessionId) === liveSession ? liveSession : null),
     (message) => startup.accept(claudeStartupResultError(message))
   )
-  const contextActivity = translator?.contextActivity ?? 0
   const recordTurnEnd = claudeTurnResumePointWriter(sessionId, sessions, deps)
   const observedOptions: sessionState.ClaudeSession['reportedOptions'] = {}
   const handlePluginUi = ui.claudePluginUiRecovery(delivery, () => liveSession)
@@ -89,6 +89,7 @@ export async function acquireClaudeSession(
     if (!acceptsClaudeAcquisitionMessage(message, launched, initProof) || handlePluginUi(message)) {
       return
     }
+    message = applyClaudeNativeTurnFault(message)
     launched?.reportUsage?.(message)
     if (message.type === 'system' && message.subtype === 'init' && isRootClaudeFrame(message)) {
       firstRootInit ??= {
@@ -259,7 +260,7 @@ export async function acquireClaudeSession(
       process,
       initialization: {
         proof: initProof,
-        contextActivity,
+        contextActivity: translator?.contextActivity ?? 0,
         onLateRefusal: (error) => callbacks.handleExit(sessionId, attempt, error),
         startup,
         emit,

@@ -294,7 +294,7 @@ export async function startBotSession(
       expectedRuntimeFence: null,
       payloadFingerprint: ''
     },
-    worktree: botWorkspaceSelector(bot),
+    worktree: input.seatWorktree ?? botWorkspaceSelector(bot),
     agent: bot.agent,
     // Whom it acts for names its tab's person; background work has none.
     person: input.background ? 'no-one' : actsForTabPerson(bot, input.actsFor.actsFor),

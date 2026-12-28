@@ -1,9 +1,22 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor
+} from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BotGroup } from '../../../../shared/bots/bot-group'
 import { BotGroupTaskPool } from './BotGroupTaskPool'
 import { requestBotGroupReviewInbox } from './bot-group-review-inbox'
+import {
+  clearBotGroupMemberSession,
+  publishBotGroupMemberSession,
+  resetBotGroupMemberSessionStoreForTests
+} from './bot-group-member-session'
 import {
   clearBotGroupLeadCompletion,
   publishBotGroupLeadCompletion
@@ -45,6 +58,7 @@ afterEach(() => {
   cleanup()
   window.localStorage.clear()
   pool.snapshot.tasks = []
+  resetBotGroupMemberSessionStoreForTests()
   clearBotGroupLeadCompletion('g1')
   vi.clearAllMocks()
 })
@@ -76,6 +90,9 @@ describe('BotGroupTaskPool docked panel', () => {
     fireEvent.mouseUp(window)
     const bottom = panel.querySelector('[data-task-pool-resize="bottom"]')!
     expect(bottom.className).toContain('cursor-ns-resize')
+    // Leave the native scrollbar gutter uncovered so a drag can reach the final task.
+    expect(bottom.className).toContain('right-3')
+    expect(panel.querySelector('[data-task-pool-scroll]')?.className).toContain('pb-5')
     // Bottom drag up shrinks height without moving the top.
     fireEvent.mouseDown(bottom, { button: 0, clientY: 640 })
     fireEvent.mouseMove(window, { clientY: 560 })
@@ -224,6 +241,7 @@ describe('BotGroupTaskPool docked panel', () => {
   })
 
   it('lets the owner ask the responsible Agent a follow-up question during acceptance', async () => {
+    const panelReview = () => screen.getByRole('dialog', { name: '本群任务池' })
     pool.askTaskFollowUp.mockResolvedValue({})
     pool.snapshot.tasks = [
       {
@@ -243,7 +261,13 @@ describe('BotGroupTaskPool docked panel', () => {
         review: {
           messageId: 'task-review:task-review:7',
           operationId: 'task-review:task-review:7',
-          summary: '已交付接口说明、测试报告与验证命令',
+          summary:
+            '## 交付说明\n\n已交付接口说明、测试报告与验证命令。\n\n### 详细实现\n\n- 统一异常映射\n- 保留错误码兼容\n\n```text\n8 passed (8 tests)\n```',
+          artifacts: [
+            { path: 'D:\\\\work\\\\delivery\\\\report.md', kind: 'file' },
+            { path: 'D:\\\\work\\\\delivery\\\\screenshots', kind: 'directory' },
+            { path: 'https://example.test/run/42', kind: 'url' }
+          ],
           submittedAt: 200
         }
       }
@@ -258,6 +282,28 @@ describe('BotGroupTaskPool docked panel', () => {
     fireEvent.click(screen.getByRole('button', { name: /任务池/ }))
     expect(screen.getByRole('button', { name: '验收通过' })).toBeTruthy()
     expect(screen.getByText(/已交付接口说明、测试报告与验证命令/)).toBeTruthy()
+    const created = panelReview().querySelector('[data-task-created-at]') as HTMLTimeElement
+    expect(created.getAttribute('data-task-created-at')).toBe('100')
+    expect(created.textContent).toMatch(/^创建于 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+    expect(created.title).toMatch(/^创建时间：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+    const details = panelReview().querySelector('[data-task-review-summary]') as HTMLDetailsElement
+    expect(details.open).toBe(false)
+    expect(details.querySelector('[data-task-review-artifact-count]')?.textContent).toContain('3')
+    expect(details.querySelector('[data-task-review-report]')?.textContent).toContain('详细实现')
+    expect(details.querySelector('[data-task-review-report]')?.textContent).toContain(
+      '8 passed (8 tests)'
+    )
+    details.open = true
+    expect(details.querySelector('[data-task-review-artifacts]')?.textContent).toContain(
+      'report.md'
+    )
+    expect(details.querySelector('[data-task-review-artifacts]')?.textContent).toContain(
+      'screenshots'
+    )
+    expect(details.querySelector('[data-task-review-artifacts]')?.textContent).toContain(
+      'https://example.test/run/42'
+    )
+    expect(details.textContent).toContain('关联文件与链接')
     fireEvent.click(screen.getByRole('button', { name: '定位验收内容' }))
     expect(pool.locateTurn).toHaveBeenCalledWith('task-review:task-review:7')
     fireEvent.click(screen.getByRole('button', { name: '追加询问' }))
@@ -306,6 +352,11 @@ describe('BotGroupTaskPool docked panel', () => {
     fireEvent.click(trigger)
     const panel = screen.getByRole('dialog', { name: '本群任务池' })
     expect(panel.textContent).toContain('执行中任务 C')
+    // Manual/legacy review records without an Agent-submitted anchor must not offer a broken locator.
+    expect(screen.queryByRole('button', { name: '定位验收内容' })).toBeNull()
+    expect(panel.querySelector('[data-task-review-manual]')?.textContent).toContain(
+      '主人手动提交验收'
+    )
     fireEvent.click(screen.getByRole('button', { name: /^待验收 2$/ }))
     expect(panel.textContent).toContain('验收 A')
     expect(panel.textContent).toContain('验收 B')
@@ -349,5 +400,166 @@ describe('BotGroupTaskPool docked panel', () => {
     expect(panel.textContent).not.toContain('Claude 的验收任务')
     fireEvent.click(screen.getByRole('button', { name: '查看全部待验收' }))
     expect(panel.textContent).toContain('Claude 的验收任务')
+  })
+
+  it('shows durable in-progress work as waiting to continue until the assignee session is actually working', async () => {
+    pool.snapshot.tasks = [
+      {
+        id: 'task-live-status',
+        groupId: 'g1',
+        revision: 2,
+        title: '需要继续执行的持久任务',
+        description: '',
+        status: 'in_progress',
+        assigneeBotId: 'bot-codex',
+        progress: 40,
+        weight: 1,
+        priority: 'normal',
+        parentTaskId: null,
+        createdAt: 1,
+        updatedAt: 2
+      }
+    ]
+    const liveGroup = {
+      id: 'g1',
+      members: [{ botId: 'bot-codex', sessionId: 'seat-codex' }]
+    } as unknown as Parameters<typeof BotGroupTaskPool>[0]['group']
+    const members = [{ id: 'bot-codex', name: 'Codex', paused: false }] as never
+    render(<BotGroupTaskPool group={liveGroup} members={members} />)
+    fireEvent.click(screen.getByRole('button', { name: /任务池/ }))
+    const panel = screen.getByRole('dialog', { name: '本群任务池' })
+    const row = () => panel.querySelector('[data-group-task="task-live-status"]')!
+    expect(row().getAttribute('data-task-status')).toBe('in_progress')
+    expect(row().getAttribute('data-task-activity')).toBe('待继续')
+    expect(row().querySelector('[data-task-activity-label]')?.textContent).toBe('待继续')
+    expect(panel.querySelector('[data-task-pool-live-count]')?.textContent).toBe('执行中 0')
+    expect(panel.querySelector('[data-task-pool-idle-count]')?.textContent).toBe('待继续 1')
+
+    await act(async () => {
+      publishBotGroupMemberSession({
+        sessionId: 'seat-codex',
+        agent: 'dsh',
+        status: 'ready',
+        isWorking: true,
+        context: null,
+        compactions: 0,
+        latestCompaction: null,
+        canReset: false,
+        busy: true
+      })
+    })
+    expect(row().getAttribute('data-task-status')).toBe('in_progress')
+    expect(row().getAttribute('data-task-activity')).toBe('执行中')
+    expect(row().querySelector('[data-task-activity-label]')?.textContent).toBe('执行中')
+    await waitFor(() =>
+      expect(panel.querySelector('[data-task-pool-live-count]')?.textContent).toBe('执行中 1')
+    )
+    expect(panel.querySelector('[data-task-pool-idle-count]')).toBeNull()
+
+    await act(async () => clearBotGroupMemberSession('seat-codex'))
+    expect(row().getAttribute('data-task-activity')).toBe('待继续')
+    await waitFor(() =>
+      expect(panel.querySelector('[data-task-pool-live-count]')?.textContent).toBe('执行中 0')
+    )
+  })
+
+  it('retries a completed leaf task through the supported claimed path without offering retry on a rollup parent', async () => {
+    const task = (id: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      groupId: 'g1',
+      revision: 4,
+      title: id === 'leaf' ? '交付物：接口设计' : '统筹父任务',
+      description: '',
+      status: 'done',
+      assigneeBotId: 'bot-codex',
+      progress: 100,
+      weight: 1,
+      priority: 'normal',
+      parentTaskId: id === 'leaf' ? 'parent' : null,
+      createdAt: 1,
+      updatedAt: 2,
+      completedAt: 2,
+      ...extra
+    })
+    pool.snapshot.tasks = [
+      task('leaf'),
+      task('parent', { assigneeBotId: 'bot-ds', progressMode: 'rollup' })
+    ]
+    render(
+      <BotGroupTaskPool
+        group={group}
+        members={
+          [
+            { id: 'bot-codex', name: 'Codex' },
+            { id: 'bot-ds', name: 'DS' }
+          ] as never
+        }
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /任务池/ }))
+    const panel = screen.getByRole('dialog', { name: '本群任务池' })
+    const leaf = panel.querySelector('[data-group-task="leaf"]')!
+    const parent = panel.querySelector('[data-group-task="parent"]')!
+    const retry = [...leaf.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('重试')
+    )
+    expect(retry).toBeTruthy()
+    expect(
+      [...parent.querySelectorAll('button')].some((button) => button.textContent?.includes('重试'))
+    ).toBe(false)
+    fireEvent.click(retry!)
+    await waitFor(() =>
+      expect(pool.updateTask).toHaveBeenCalledWith(group, 'leaf', 4, { status: 'claimed' })
+    )
+  })
+
+  it('sends a follow-up on Enter, keeps Shift+Enter for newlines and ignores IME confirmation', async () => {
+    pool.askTaskFollowUp.mockResolvedValue({})
+    pool.snapshot.tasks = [
+      {
+        id: 'task-followup-keys',
+        groupId: 'g1',
+        revision: 5,
+        title: '交付说明',
+        description: '',
+        status: 'review',
+        assigneeBotId: 'bot-codex',
+        progress: 100,
+        weight: 1,
+        priority: 'normal',
+        parentTaskId: null,
+        createdAt: 100,
+        updatedAt: 200,
+        review: {
+          messageId: 'task-review:task-followup-keys:5',
+          operationId: 'task-review:task-followup-keys:5',
+          summary: '已完成',
+          submittedAt: 200
+        }
+      }
+    ]
+    render(
+      <BotGroupTaskPool group={group} members={[{ id: 'bot-codex', name: 'Codex' }] as never} />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /任务池/ }))
+    fireEvent.click(screen.getByRole('button', { name: '追加询问' }))
+    const textarea = screen.getByLabelText('追加询问 交付说明')
+    fireEvent.change(textarea, { target: { value: '第一行' } })
+    expect(screen.getByText(/Enter 发送 · Shift\+Enter 换行/)).toBeTruthy()
+
+    const newline = createEvent.keyDown(textarea, { key: 'Enter', shiftKey: true })
+    fireEvent(textarea, newline)
+    expect(newline.defaultPrevented).toBe(false)
+    const composing = createEvent.keyDown(textarea, { key: 'Enter', keyCode: 229 })
+    fireEvent(textarea, composing)
+    expect(composing.defaultPrevented).toBe(false)
+    expect(pool.askTaskFollowUp).not.toHaveBeenCalled()
+
+    const enter = createEvent.keyDown(textarea, { key: 'Enter', shiftKey: false })
+    fireEvent(textarea, enter)
+    expect(enter.defaultPrevented).toBe(true)
+    await waitFor(() =>
+      expect(pool.askTaskFollowUp).toHaveBeenCalledWith(group, 'task-followup-keys', 5, '第一行')
+    )
   })
 })

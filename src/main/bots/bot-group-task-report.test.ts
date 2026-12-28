@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../shared/bot-types'
 import type { BotGroupRuntime } from './bot-group-runtime'
-import { appendBotGroupTaskReport, formatBotGroupTaskReport } from './bot-group-task-report'
+import {
+  appendBotGroupTaskReport,
+  appendBotGroupTaskReviewReport,
+  formatBotGroupTaskReport
+} from './bot-group-task-report'
 
 const bot = {
   id: 'bot-codex',
@@ -74,5 +78,50 @@ describe('group task reports', () => {
       botName: 'Codex',
       sessionId: 'bot-group-member-codex'
     })
+  })
+
+  it('publishes the complete Markdown acceptance report and attached artifacts as one group reply', () => {
+    const append = vi.fn((message: { id: string }) => message)
+    const changed = vi.fn()
+    const groups = {
+      store: { message: vi.fn(), append },
+      changed
+    } as unknown as BotGroupRuntime
+    const delivery = [
+      '## 交付物',
+      '- 统一异常映射模块及三类回归用例',
+      '',
+      '## 验证结果',
+      '```text',
+      '8 passed (8 tests)',
+      '```',
+      '',
+      '## 剩余风险',
+      '旧版错误码映射保持兼容。'
+    ].join('\n')
+    const message = appendBotGroupTaskReviewReport({
+      groups,
+      group,
+      bot,
+      sessionId: 'bot-group-member-codex',
+      task: { ...task, status: 'review', progress: 100, revision: 7 },
+      delivery,
+      artifacts: [
+        { path: 'D:\\work\\delivery\\report.md', kind: 'file' },
+        { path: 'D:\\work\\delivery\\screenshots', kind: 'directory' },
+        { path: 'https://example.test/run/42', kind: 'url' }
+      ]
+    })
+    const reply = message.turns[0]!.reply ?? ''
+    expect(message.id).toBe('task-review:task-1:7')
+    expect(reply).toContain('**交付内容与验证结果**')
+    expect(reply).toContain('## 交付物')
+    expect(reply).toContain('8 passed (8 tests)')
+    expect(reply).toContain('**关联文件与链接**')
+    expect(reply).toContain('- 文件：`D:\\work\\delivery\\report.md`')
+    expect(reply).toContain('- 目录：`D:\\work\\delivery\\screenshots`')
+    expect(reply).toContain('- 链接：`https://example.test/run/42`')
+    expect(reply).toContain('任务 ID：task-1 · revision 7 · 进度 100%')
+    expect(changed).toHaveBeenCalledWith('group-1')
   })
 })

@@ -31,7 +31,15 @@ export const BotGroupMemberSchema = lazyZodSchema(() =>
     sessionId: z.string().min(1),
     stoppedThroughSequence: z.number().int().nonnegative().optional(),
     /** Paused only in this group; the Bot's global paused setting and its other groups stay unchanged. */
-    paused: z.boolean().optional()
+    paused: z.boolean().optional(),
+    /** Private home this seat runs in: its own MEMORY.md, memory/ and workspace; never the shared Bot Home. */
+    seatHome: z
+      .object({
+        seatId: z.string().min(1),
+        folder: z.string().min(1),
+        folderWorkspaceId: z.string().min(1)
+      })
+      .optional()
   })
 )
 

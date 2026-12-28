@@ -22,7 +22,13 @@ import type { BotGroupRuntime } from './bot-group-runtime'
 import * as remote from './bot-group-remote'
 import { closeSessions, startMembers } from './bot-group-member-sessions'
 import { publishMembershipRevocation } from './bot-group-membership-revocation'
-import { removeBotGroupHome } from './bot-home-workspace'
+import { removeBotGroupHome, removeBotGroupSeatHome } from './bot-home-workspace'
+import { settlePendingBotSeats } from './bot-seat-registry'
+import {
+  appendBotGroupMemberJoinedEvents,
+  appendBotGroupMemberLeftEvents,
+  botGroupMemberSeats
+} from './bot-group-member-pause'
 
 /** The bots behind these ids, refusing duplicates and bots this host cannot run in a room. */
 export function requireGroupBots(groups: BotGroupRuntime, ids: readonly string[]): Bot[] {
@@ -65,7 +71,16 @@ export async function createBotGroup(
       replyMode: { kind: 'bot', botId: bots[0].id },
       createdAt: Date.now()
     }
-    groups.store.put(group)
+    groups.store.transaction(() => {
+      groups.store.put(group)
+      appendBotGroupMemberJoinedEvents(
+        groups,
+        group,
+        members.map((member) => ({ member, roomId: '' })),
+        group.createdAt
+      )
+    })
+    settlePendingBotSeats(members.map((member) => member.sessionId))
     permissions.save()
     groups.trackHomeFolderId?.(group.folderWorkspaceId)
     groups.changed()
@@ -185,7 +200,15 @@ export function createBotGroupThread(
       threads: [...(previous.threads ?? []), { id: threadId, createdAt: Date.now(), members }]
     }
     try {
-      groups.store.put(group)
+      groups.store.transaction(() => {
+        groups.store.put(group)
+        appendBotGroupMemberJoinedEvents(
+          groups,
+          group,
+          members.map((member) => ({ member, roomId: threadId }))
+        )
+      })
+      settlePendingBotSeats(members.map((member) => member.sessionId))
     } catch (error) {
       await closeSessions(groups, members)
       throw error
@@ -200,12 +223,25 @@ export function createBotGroupThread(
 export function deleteBotGroup(groups: BotGroupRuntime, groupId: string): Promise<void> {
   return runKeyedSerializedOperation(groups.queues, groupId, async () => {
     const group = groups.store.get(groupId)
+    const seatHomes = new Map(
+      botGroupRoomMembers(group)
+        .flat()
+        .flatMap((member) =>
+          member.seatHome ? [[member.seatHome.folderWorkspaceId, member.seatHome] as const] : []
+        )
+    )
     groups.store.deleteGroup(groupId)
     groups.untrackHomeFolderId?.(group.folderWorkspaceId)
     publishMembershipRevocation(botGroupRoomMembers(group).flat())
     groups.changed()
     await closeSessions(groups, botGroupRoomMembers(group).flat())
     await removeBotGroupHome(groups.runtime, group)
+    // Seat homes are owned by this group. Remove them only after every seat session has closed.
+    for (const home of seatHomes.values()) {
+      await removeBotGroupSeatHome(groups.runtime, home).catch((error: unknown) =>
+        console.warn('[bot-groups] could not remove an isolated seat home', error)
+      )
+    }
   })
 }
 
@@ -234,8 +270,27 @@ async function retireMembers(
   const leaving = botGroupRoomMembers(previous)
     .flat()
     .filter((old) => !kept.has(old.sessionId))
+  const priorSessionIds = new Set(
+    botGroupRoomMembers(previous)
+      .flat()
+      .map((member) => member.sessionId)
+  )
+  const freshSessionIds = botGroupRoomMembers(group)
+    .flat()
+    .map((member) => member.sessionId)
+    .filter((sessionId) => !priorSessionIds.has(sessionId))
+  const joiningSeats = botGroupMemberSeats(group).filter(
+    ({ member }) => !priorSessionIds.has(member.sessionId)
+  )
+  const leavingSeats = botGroupMemberSeats(previous).filter(
+    ({ member }) => !kept.has(member.sessionId)
+  )
   if (leaving.length === 0) {
-    groups.store.put(group)
+    groups.store.transaction(() => {
+      groups.store.put(group)
+      appendBotGroupMemberJoinedEvents(groups, group, joiningSeats)
+    })
+    settlePendingBotSeats(freshSessionIds)
     joined?.save()
     groups.changed()
     return group
@@ -256,6 +311,9 @@ async function retireMembers(
   }
   groups.store.transaction(() => {
     groups.store.put(group)
+    settlePendingBotSeats(freshSessionIds)
+    appendBotGroupMemberJoinedEvents(groups, group, joiningSeats)
+    appendBotGroupMemberLeftEvents(groups, group, leavingSeats)
     for (const message of groups.store.messages(group.id, Number.MAX_SAFE_INTEGER)) {
       const retired = message.turns.filter((turn) => leavingSessionIds.has(turn.sessionId))
       if (retired.length === 0) {
@@ -279,6 +337,16 @@ async function retireMembers(
   joined?.save()
   publishMembershipRevocation(leaving)
   await closeSessions(groups, leaving)
+  // A removed member's private home belongs to that membership, not to the Bot or another group.
+  for (const home of new Map(
+    leaving.flatMap((member) =>
+      member.seatHome ? [[member.seatHome.folderWorkspaceId, member.seatHome] as const] : []
+    )
+  ).values()) {
+    await removeBotGroupSeatHome(groups.runtime, home).catch((error: unknown) =>
+      console.warn('[bot-groups] could not remove a retired seat home', error)
+    )
+  }
   groups.changed()
   return group
 }

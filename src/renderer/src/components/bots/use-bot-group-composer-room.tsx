@@ -23,7 +23,7 @@ import { subscribeToNativeChatComposerDraft } from '../native-chat/drafts/native
 import { readNativeChatDraftCache } from '../native-chat/drafts/native-chat-draft-views'
 import { BotAvatar } from './avatars/BotAvatar'
 import { BotGroupReplyPicker } from './BotGroupReplyPicker'
-import { useBotGroupWorkflow } from './bot-group-workflow'
+import { useBotGroupWorkflow, workflowActiveLeadBotIds } from './bot-group-workflow'
 
 /** The group composer's room: `@` lists members, and who would answer the current draft. */
 export function useBotGroupComposerRoom(
@@ -39,8 +39,12 @@ export function useBotGroupComposerRoom(
 } {
   const t = useTranslate()
   const workflow = useBotGroupWorkflow(group?.id)
-  const singleResponder = workflow?.config.mode === 'lead' || workflow?.config.mode === 'strict'
-  const singleResponderId = singleResponder ? (workflow?.config.leadBotId ?? null) : null
+  const workflowMode = workflow?.config.mode
+  const activeLeadIds = workflow ? workflowActiveLeadBotIds(workflow.config) : []
+  // A single lead or the strict executor keeps the composer bound to that bot; multi-lead lets the draft address any member.
+  const singleResponder =
+    workflowMode === 'strict' || (workflowMode === 'lead' && activeLeadIds.length <= 1)
+  const singleResponderId = singleResponder ? (activeLeadIds[0] ?? null) : null
   const subscribeDraft = useCallback(
     (listener: () => void) => subscribeToNativeChatComposerDraft(draftScope, listener),
     [draftScope]

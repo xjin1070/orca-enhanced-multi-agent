@@ -19,13 +19,29 @@ export type BotGroupTaskFollowUp = {
   decidedAt?: number
   reportedToBotId?: string
 }
+export type BotGroupTaskReviewArtifact = {
+  /** Absolute file or directory path, or an http(s) URL, delivered with the acceptance report. */
+  path: string
+  kind?: 'file' | 'directory' | 'url' | 'missing'
+}
 export type BotGroupTaskReview = {
   /** The visible group reply holding the Agent's delivered summary and verification evidence. */
   messageId: string
   operationId: string
+  /** Full Markdown delivery report (not just a one-line preview). */
   summary: string
+  /** Files, directories or links explicitly attached to this acceptance submission. */
+  artifacts?: BotGroupTaskReviewArtifact[]
   submittedAt: number
 }
+export type BotGroupTaskFailure = {
+  /** Actual error or observable symptom reported by the assignee. */
+  message: string
+  /** Concrete recovery steps; shown alongside the error on an abnormal task. */
+  solution: string
+  reportedAt: number
+}
+
 export type BotGroupTask = {
   id: string
   groupId: string
@@ -48,6 +64,7 @@ export type BotGroupTask = {
   followUp?: BotGroupTaskFollowUp
   completedAt?: number
   stoppedAt?: number
+  failure?: BotGroupTaskFailure
 }
 
 export type BotGroupAnnouncementAttachment = {
@@ -172,7 +189,14 @@ const TaskPatch = lazyZodSchema(() =>
     progress: z.number().min(0).max(100).optional(),
     weight: z.number().min(0.1).max(100).optional(),
     priority: z.enum(['low', 'normal', 'high']).optional(),
-    parentTaskId: z.string().min(1).nullable().optional()
+    parentTaskId: z.string().min(1).nullable().optional(),
+    failure: z
+      .object({
+        message: z.string().trim().min(1).max(10_000),
+        solution: z.string().trim().min(1).max(10_000),
+        reportedAt: z.number()
+      })
+      .optional()
   })
 )
 export const BotGroupTaskCreate = lazyZodSchema(() =>
@@ -232,8 +256,21 @@ export const BotGroupBotTaskClaim = lazyZodSchema(() =>
 export const BotGroupBotTaskUpdate = lazyZodSchema(() =>
   BotGroupBotTaskClaim.extend({
     patch: TaskPatch,
-    /** Deliverable summary shown as the visible review submission and used as the acceptance anchor. */
-    delivery: z.string().trim().min(1).max(20_000).optional()
+    /** Full Markdown delivery and verification report shown as the visible review submission. */
+    delivery: z.string().trim().min(1).max(60_000).optional(),
+    /** When patch.status is failed: what went wrong and how to recover. Both are required together. */
+    error: z.string().trim().min(1).max(10_000).optional(),
+    solution: z.string().trim().min(1).max(10_000).optional(),
+    /** Files, directories or URLs the owner can inspect alongside the acceptance report. */
+    artifacts: z
+      .array(
+        z.object({
+          path: z.string().trim().min(1).max(4096),
+          kind: z.enum(['file', 'directory', 'url', 'missing']).optional()
+        })
+      )
+      .max(50)
+      .optional()
   })
 )
 export const BotGroupTaskDelete = lazyZodSchema(() =>

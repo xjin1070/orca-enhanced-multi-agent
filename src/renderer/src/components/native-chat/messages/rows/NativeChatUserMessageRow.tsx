@@ -2,7 +2,7 @@ import { useContext } from 'react'
 import { NativeChatSetupButton } from '../../host-access/NativeChatSetupButton'
 import { NativeChatTranscriptSignInNotice } from '../../host-access/NativeChatSignInRow'
 import { NativeChatUserBubble } from './NativeChatUserBubble'
-import { Clock, Goal, RotateCw } from 'lucide-react'
+import { CircleStop, Clock, CornerDownRight, Goal, ListEnd, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
 import type { RuntimeFileOperationArgs } from '@/runtime/files/runtime-file-client-types'
@@ -256,6 +256,39 @@ export function NativeChatUserMessageRow({
           )}
         </NativeChatUserBubble>
       )}
+      {!from && message.followUpDelivery ? (
+        <span
+          data-native-chat-followup-delivery={message.followUpDelivery}
+          title={
+            message.followUpDelivery === 'queue'
+              ? '这条消息进入队列，等前一个回合结束后执行'
+              : message.followUpDelivery === 'interrupt'
+                ? '这条消息中断了旧回合，并作为新回合立即发送'
+                : '这条消息插入了正在运行的回合，由 Agent 在下一步读取'
+          }
+          className={cn(
+            'inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] leading-4',
+            message.followUpDelivery === 'queue'
+              ? 'border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300'
+              : message.followUpDelivery === 'interrupt'
+                ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+          )}
+        >
+          {message.followUpDelivery === 'queue' ? (
+            <ListEnd aria-hidden className="size-3" />
+          ) : message.followUpDelivery === 'interrupt' ? (
+            <CircleStop aria-hidden className="size-3" />
+          ) : (
+            <CornerDownRight aria-hidden className="size-3" />
+          )}
+          {message.followUpDelivery === 'queue'
+            ? t('components.native-chat.followUpDelivery.queue', '排队发送')
+            : message.followUpDelivery === 'interrupt'
+              ? t('components.native-chat.followUpDelivery.interrupt', '中断并发送')
+              : t('components.native-chat.followUpDelivery.steer', '插话发送')}
+        </span>
+      ) : null}
       {message.sentAs === 'goal' ? (
         <div className="flex items-center gap-1 text-xs text-chat-foreground-faint">
           <Goal className="size-3" aria-hidden />

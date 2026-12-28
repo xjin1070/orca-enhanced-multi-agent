@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ListTodo,
@@ -14,7 +14,14 @@ import {
   GripVertical,
   Trash2,
   Crown,
-  CheckCircle2
+  CheckCircle2,
+  Copy,
+  FileText,
+  FolderOpen,
+  Link2,
+  ChevronDown,
+  ChevronRight,
+  AlertTriangle
 } from 'lucide-react'
 import {
   Select,
@@ -24,6 +31,9 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { BotAvatar } from './avatars/BotAvatar'
+import { formatBotGroupTaskCreatedAt } from './bot-group-task-created-time'
+import { NativeChatMarkdown } from '../native-chat/markdown/NativeChatMarkdown'
+import { NativeChatCodeBlock } from '../native-chat/markdown/code/NativeChatCodeBlock'
 import type { Bot } from '../../../../shared/bot-types'
 import type { BotGroup } from '../../../../shared/bots/bot-group'
 import type {
@@ -36,6 +46,12 @@ import {
   useBotGroupCollaboration
 } from './bot-group-collaboration-store'
 import { subscribeBotGroupReviewInbox } from './bot-group-review-inbox'
+import {
+  botGroupMemberSessionSnapshot,
+  getBotGroupMemberSessionsRevision,
+  subscribeBotGroupMemberSessions,
+  useBotGroupMemberSession
+} from './bot-group-member-session'
 import { cn } from '@/lib/class-names'
 import {
   acknowledgeBotGroupLeadCompletion,
@@ -44,13 +60,13 @@ import {
 
 const STATUS_LABEL: Record<BotGroupTaskStatus, string> = {
   pending: '待分配',
-  claimed: '已领取',
+  claimed: '执行中',
   in_progress: '执行中',
   blocked: '等待依赖',
   review: '待验收',
   done: '已完成',
   stopped: '已停止',
-  failed: '失败',
+  failed: '异常',
   canceled: '已取消'
 }
 const STATUS_TONE: Record<BotGroupTaskStatus, string> = {
@@ -66,31 +82,49 @@ const STATUS_TONE: Record<BotGroupTaskStatus, string> = {
 }
 const GROUPS: readonly { key: string; title: string; statuses: BotGroupTaskStatus[] }[] = [
   { key: 'pending', title: '待分配', statuses: ['pending'] },
-  { key: 'active', title: '已领取 / 执行中', statuses: ['claimed', 'in_progress', 'blocked'] },
+  { key: 'active', title: '未完成任务', statuses: ['claimed', 'in_progress', 'blocked'] },
   { key: 'review', title: '待验收', statuses: ['review'] },
-  { key: 'done', title: '已完成', statuses: ['done'] },
-  { key: 'ended', title: '已停止 / 异常', statuses: ['stopped', 'failed', 'canceled'] }
+  { key: 'failed', title: '异常', statuses: ['failed'] },
+  { key: 'stopped', title: '已停止', statuses: ['stopped', 'canceled'] },
+  { key: 'done', title: '已完成', statuses: ['done'] }
 ]
+
+/** Durable in_progress becomes live execution only while its assignee's group session is actually working. */
+function taskHasLiveAssignee(group: BotGroup, task: BotGroupTask): boolean {
+  if (task.status !== 'in_progress' || !task.assigneeBotId) return false
+  const sessionId = group.members.find((member) => member.botId === task.assigneeBotId)?.sessionId
+  const session = sessionId ? botGroupMemberSessionSnapshot(sessionId) : undefined
+  return session?.isWorking === true || session?.busy === true
+}
 
 function TaskRow({
   group,
   task,
   members,
-  onLocateTurn
+  onLocateTurn,
+  forceCollapsed
 }: {
   group: BotGroup
   task: BotGroupTask
   members: readonly Bot[]
   onLocateTurn?: (operationId: string) => boolean
+  forceCollapsed?: boolean
 }): React.JSX.Element {
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(task.title)
   const [description, setDescription] = useState(task.description)
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [collapsed, setCollapsed] = useState(forceCollapsed === true)
+  useEffect(() => setCollapsed(forceCollapsed === true), [forceCollapsed])
   const [askOpen, setAskOpen] = useState(false)
   const [question, setQuestion] = useState('')
   const [askPending, setAskPending] = useState(false)
+  const [copiedArtifact, setCopiedArtifact] = useState<string | null>(null)
+  const assigneeSessionId = task.assigneeBotId
+    ? group.members.find((member) => member.botId === task.assigneeBotId)?.sessionId
+    : undefined
+  const assigneeSession = useBotGroupMemberSession(assigneeSessionId)
   const busy = (promise: Promise<unknown>) =>
     void promise.then((result) => {
       if (result === null) setError('操作冲突或被拒绝，请刷新后重试。')
@@ -100,10 +134,9 @@ function TaskRow({
     busy(collaborationActions.updateTask(group, task.id, task.revision, patch))
   }
   const stop = () => busy(collaborationActions.stopTask(group, task.id, task.revision))
-  const reviewOperationId =
-    task.status === 'review'
-      ? (task.review?.operationId ?? `task-report:progress:${task.id}:${task.revision}`)
-      : undefined
+  // Only reviews submitted by the responsible Agent carry visible acceptance content to locate.
+  // Owner-driven transitions (for example promoting a completed coordination parent manually) have none.
+  const reviewOperationId = task.status === 'review' ? task.review?.operationId : undefined
   const locateReview = (): void => {
     setError(null)
     if (!reviewOperationId || !onLocateTurn?.(reviewOperationId)) {
@@ -130,17 +163,56 @@ function TaskRow({
   const assign = task.assigneeBotId
     ? members.find((member) => member.id === task.assigneeBotId)
     : undefined
+  const globallyPaused = assign?.paused === true
+  const paused =
+    globallyPaused ||
+    group.members.find((member) => member.botId === task.assigneeBotId)?.paused === true
+  const liveRunning =
+    task.status === 'in_progress' &&
+    (assigneeSession?.isWorking === true || assigneeSession?.busy === true)
+  const activityLabel =
+    task.status === 'claimed'
+      ? '执行中'
+      : task.status !== 'in_progress'
+        ? STATUS_LABEL[task.status]
+        : paused
+          ? '已暂停'
+          : liveRunning
+            ? '执行中'
+            : '待继续'
+  const statusTone =
+    task.status === 'claimed'
+      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+      : task.status !== 'in_progress'
+        ? STATUS_TONE[task.status]
+        : paused
+          ? 'bg-zinc-500/15 text-zinc-700 dark:text-zinc-300'
+          : liveRunning
+            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+            : STATUS_TONE.in_progress
+  const activityTitle =
+    task.status === 'in_progress' && !liveRunning
+      ? paused
+        ? '任务记录为已开始，但负责人当前在群内处于暂停状态'
+        : '任务记录为已开始，但负责人当前没有运行中的回合，等待恢复执行或回写状态'
+      : undefined
+  const createdTime = formatBotGroupTaskCreatedAt(task.createdAt)
   return (
     <li
       data-group-task={task.id}
       data-task-status={task.status}
+      data-task-activity={
+        ['in_progress', 'claimed'].includes(task.status) ? activityLabel : undefined
+      }
       className="rounded-md border border-border/60 bg-background/60 px-2.5 py-2 text-[11px] leading-4"
     >
       <div className="flex items-start gap-1.5">
         <span
-          className={`mt-0.5 shrink-0 rounded px-1.5 py-px text-[10px] ${STATUS_TONE[task.status]}`}
+          data-task-activity-label=""
+          title={activityTitle}
+          className={`mt-0.5 shrink-0 rounded px-1.5 py-px text-[10px] ${statusTone}`}
         >
-          {STATUS_LABEL[task.status]}
+          {activityLabel}
         </span>
         {editing ? (
           <input
@@ -156,6 +228,16 @@ function TaskRow({
         )}
         <button
           type="button"
+          aria-label={collapsed ? '展开任务' : '折叠任务'}
+          aria-expanded={!collapsed}
+          title={collapsed ? '展开任务详情' : '只保留任务标题'}
+          onClick={() => setCollapsed(!collapsed)}
+          className="rounded p-0.5 text-muted-foreground hover:bg-foreground/10"
+        >
+          {collapsed ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
+        </button>
+        <button
+          type="button"
           aria-label="编辑任务"
           title="编辑任务"
           onClick={() => setEditing(!editing)}
@@ -164,281 +246,460 @@ function TaskRow({
           <Edit3 className="size-3" />
         </button>
       </div>
-      {editing ? (
-        <div className="mt-1.5 space-y-1">
-          <textarea
-            aria-label="任务说明"
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder="任务说明、验收标准…"
-            className="min-h-14 w-full rounded border border-border bg-background p-1.5 text-foreground outline-none"
-          />
-          <div className="flex gap-1">
+      {collapsed ? null : (
+        <>
+          {editing ? (
+            <div className="mt-1.5 space-y-1">
+              <textarea
+                aria-label="任务说明"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder="任务说明、验收标准…"
+                className="min-h-14 w-full rounded border border-border bg-background p-1.5 text-foreground outline-none"
+              />
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    update({ title: title.trim() || task.title, description })
+                    setEditing(false)
+                  }}
+                  className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-medium text-zinc-950"
+                >
+                  保存
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitle(task.title)
+                    setDescription(task.description)
+                    setEditing(false)
+                  }}
+                  className="rounded px-2 py-0.5 text-[10px] text-muted-foreground"
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          ) : task.description ? (
+            <p className="mt-1 whitespace-pre-wrap break-words pl-0.5 text-muted-foreground">
+              {task.description}
+            </p>
+          ) : null}
+          {task.status === 'failed' ? (
+            <div
+              data-task-failure=""
+              role="alert"
+              className="mt-1.5 space-y-1 rounded-md border border-rose-500/35 bg-rose-500/[0.07] px-2 py-1.5 text-[10px] leading-4"
+            >
+              <div className="flex items-center gap-1 font-semibold text-rose-600 dark:text-rose-300">
+                <AlertTriangle className="size-3 shrink-0" />
+                异常
+              </div>
+              <p
+                data-task-failure-message=""
+                className="whitespace-pre-wrap break-words text-rose-700 dark:text-rose-200"
+              >
+                报错：{task.failure?.message || '负责人报告任务失败，但未附带具体错误信息。'}
+              </p>
+              <p
+                data-task-failure-solution=""
+                className="whitespace-pre-wrap break-words text-foreground/85"
+              >
+                解决方案：
+                {task.failure?.solution ||
+                  '先检查负责人会话、任务日志与依赖状态；修复问题后点击「继续任务」重新执行。'}
+              </p>
+            </div>
+          ) : null}
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-muted-foreground">
+            <span>负责人</span>
+            <Select
+              value={task.assigneeBotId ?? '__unassigned__'}
+              onValueChange={(value) =>
+                update({ assigneeBotId: value === '__unassigned__' ? null : value })
+              }
+            >
+              <SelectTrigger
+                aria-label={`${task.title} 负责人`}
+                size="xs"
+                density="compact"
+                className="h-6 min-w-24 max-w-28 gap-1 rounded-md border-border/70 bg-background/70 px-2 py-0 text-[10px] text-foreground shadow-none dark:bg-background/70"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper" className="min-w-32">
+                <SelectItem value="__unassigned__">未指派</SelectItem>
+                {members.map((member) => (
+                  <SelectItem key={member.id} value={member.id}>
+                    {member.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {assign ? <BotAvatar bot={assign} className="size-4" /> : null}
+            <span className="ml-auto tabular-nums">{task.progress}%</span>
+          </div>
+          <div className="mt-1.5 flex items-center gap-2">
+            <div
+              role="progressbar"
+              aria-label={`${task.title} 进度`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={task.progress}
+              className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-background"
+            >
+              <div
+                className="h-full rounded-full bg-amber-500 transition-[width] duration-300"
+                style={{ width: `${task.progress}%` }}
+              />
+            </div>
+            {task.progressMode === 'rollup' ? (
+              <span
+                data-task-progress-mode="rollup"
+                title="由子任务按权重自动汇总，不能手动修改"
+                className="shrink-0 rounded bg-sky-500/10 px-1.5 py-0.5 text-[9px] text-sky-700 dark:text-sky-300"
+              >
+                自动汇总
+              </span>
+            ) : null}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            {task.status === 'pending' ? (
+              <button
+                type="button"
+                disabled={!task.assigneeBotId}
+                onClick={() => update({ status: 'claimed' })}
+                className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-700 disabled:opacity-40 dark:text-amber-300"
+              >
+                开始
+              </button>
+            ) : null}
+            {['in_progress', 'blocked'].includes(task.status) ? (
+              <button
+                type="button"
+                onClick={() => update({ status: 'review' })}
+                className="rounded bg-cyan-500/15 px-1.5 py-0.5 text-[10px] text-cyan-700 dark:text-cyan-300"
+              >
+                <Check className="mr-0.5 inline size-2.5" />
+                提交验收
+              </button>
+            ) : null}
+            {['blocked'].includes(task.status) ? (
+              <button
+                type="button"
+                onClick={() => update({ status: 'in_progress' })}
+                className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/10"
+              >
+                恢复执行
+              </button>
+            ) : null}
+            {task.status === 'review' ? (
+              <>
+                {reviewOperationId ? (
+                  <button
+                    type="button"
+                    onClick={locateReview}
+                    className="rounded border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+                  >
+                    <Search className="mr-0.5 inline size-2.5" />
+                    定位验收内容
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => update({ status: 'done' })}
+                  className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300"
+                >
+                  验收通过
+                </button>
+                <button
+                  type="button"
+                  disabled={!task.assigneeBotId}
+                  onClick={() => {
+                    setError(null)
+                    setAskOpen((value) => !value)
+                  }}
+                  className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-700 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-300"
+                >
+                  追加询问
+                </button>
+                <button
+                  type="button"
+                  onClick={() => update({ status: 'in_progress' })}
+                  className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/10"
+                >
+                  退回修改
+                </button>
+              </>
+            ) : null}
+            {['claimed', 'in_progress', 'blocked'].includes(task.status) ? (
+              <button
+                type="button"
+                onClick={stop}
+                className="rounded border border-rose-500/35 px-1.5 py-0.5 text-[10px] text-rose-600 dark:text-rose-300"
+              >
+                <Square className="mr-0.5 inline size-2 fill-current" />
+                停止
+              </button>
+            ) : null}
+            {['stopped', 'failed', 'canceled'].includes(task.status) ||
+            (task.status === 'done' && task.progressMode !== 'rollup') ? (
+              <button
+                type="button"
+                data-task-retry=""
+                onClick={() => update({ status: task.assigneeBotId ? 'claimed' : 'pending' })}
+                className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/10"
+              >
+                <RefreshCw className="mr-0.5 inline size-2.5" />
+                {['stopped', 'failed'].includes(task.status) ? '继续任务' : '重试'}
+              </button>
+            ) : null}
+            <span className="ml-auto flex flex-wrap items-center justify-end gap-x-1 text-[9px] text-muted-foreground">
+              {createdTime ? (
+                <>
+                  <time
+                    data-task-created-at={task.createdAt}
+                    dateTime={createdTime.dateTime}
+                    title={createdTime.title}
+                    className="whitespace-nowrap tabular-nums"
+                  >
+                    创建于 {createdTime.label}
+                  </time>
+                  <span aria-hidden="true">·</span>
+                </>
+              ) : null}
+              <span className="whitespace-nowrap">
+                权重 {task.weight} · r{task.revision}
+              </span>
+            </span>
             <button
               type="button"
+              aria-label={confirmDelete ? '确认删除任务' : '删除任务'}
+              title={confirmDelete ? '再次点击永久删除这条任务' : '删除任务'}
               onClick={() => {
-                update({ title: title.trim() || task.title, description })
-                setEditing(false)
+                if (!confirmDelete) {
+                  setConfirmDelete(true)
+                  return
+                }
+                busy(collaborationActions.deleteTask(group, task.id, task.revision))
               }}
-              className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-medium text-zinc-950"
+              className={
+                confirmDelete
+                  ? 'inline-flex items-center gap-0.5 rounded bg-rose-500 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-rose-400'
+                  : 'inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-rose-500/10 hover:text-rose-500'
+              }
             >
-              保存
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTitle(task.title)
-                setDescription(task.description)
-                setEditing(false)
-              }}
-              className="rounded px-2 py-0.5 text-[10px] text-muted-foreground"
-            >
-              取消
+              <Trash2 className="size-3" />
+              {confirmDelete ? '确认删除' : '删除'}
             </button>
           </div>
-        </div>
-      ) : task.description ? (
-        <p className="mt-1 whitespace-pre-wrap break-words pl-0.5 text-muted-foreground">
-          {task.description}
-        </p>
-      ) : null}
-      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-muted-foreground">
-        <span>负责人</span>
-        <Select
-          value={task.assigneeBotId ?? '__unassigned__'}
-          onValueChange={(value) =>
-            update({ assigneeBotId: value === '__unassigned__' ? null : value })
-          }
-        >
-          <SelectTrigger
-            aria-label={`${task.title} 负责人`}
-            size="xs"
-            density="compact"
-            className="h-6 min-w-24 max-w-28 gap-1 rounded-md border-border/70 bg-background/70 px-2 py-0 text-[10px] text-foreground shadow-none dark:bg-background/70"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent position="popper" className="min-w-32">
-            <SelectItem value="__unassigned__">未指派</SelectItem>
-            {members.map((member) => (
-              <SelectItem key={member.id} value={member.id}>
-                {member.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {assign ? <BotAvatar bot={assign} className="size-4" /> : null}
-        <span className="ml-auto tabular-nums">{task.progress}%</span>
-      </div>
-      <div className="mt-1.5 flex items-center gap-2">
-        <div
-          role="progressbar"
-          aria-label={`${task.title} 进度`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={task.progress}
-          className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-background"
-        >
-          <div
-            className="h-full rounded-full bg-amber-500 transition-[width] duration-300"
-            style={{ width: `${task.progress}%` }}
-          />
-        </div>
-        {task.progressMode === 'rollup' ? (
-          <span
-            data-task-progress-mode="rollup"
-            title="由子任务按权重自动汇总，不能手动修改"
-            className="shrink-0 rounded bg-sky-500/10 px-1.5 py-0.5 text-[9px] text-sky-700 dark:text-sky-300"
-          >
-            自动汇总
-          </span>
-        ) : null}
-      </div>
-      <div className="mt-1 flex flex-wrap items-center gap-1">
-        {task.status === 'pending' ? (
-          <button
-            type="button"
-            disabled={!task.assigneeBotId}
-            onClick={() => update({ status: 'claimed' })}
-            className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-700 disabled:opacity-40 dark:text-amber-300"
-          >
-            开始
-          </button>
-        ) : null}
-        {task.status === 'claimed' ? (
-          <button
-            type="button"
-            onClick={() => update({ status: 'in_progress' })}
-            className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300"
-          >
-            开始执行
-          </button>
-        ) : null}
-        {['in_progress', 'blocked'].includes(task.status) ? (
-          <button
-            type="button"
-            onClick={() => update({ status: 'review' })}
-            className="rounded bg-cyan-500/15 px-1.5 py-0.5 text-[10px] text-cyan-700 dark:text-cyan-300"
-          >
-            <Check className="mr-0.5 inline size-2.5" />
-            提交验收
-          </button>
-        ) : null}
-        {['blocked'].includes(task.status) ? (
-          <button
-            type="button"
-            onClick={() => update({ status: 'in_progress' })}
-            className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/10"
-          >
-            恢复执行
-          </button>
-        ) : null}
-        {task.status === 'review' ? (
-          <>
-            <button
-              type="button"
-              onClick={locateReview}
-              className="rounded border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+          {task.status === 'review' &&
+          task.review &&
+          (task.review.summary || task.review.artifacts?.length) ? (
+            <details
+              data-task-review-summary={task.review.operationId}
+              data-bot-progress-interactive=""
+              className="group mt-1.5 rounded-md border border-sky-500/25 bg-sky-500/[0.06] text-[10px] leading-4 text-sky-900 dark:text-sky-100"
             >
-              <Search className="mr-0.5 inline size-2.5" />
-              定位验收内容
-            </button>
-            <button
-              type="button"
-              onClick={() => update({ status: 'done' })}
-              className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300"
+              <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-1.5 px-2 py-1.5 [&::-webkit-details-marker]:hidden">
+                <span
+                  aria-hidden
+                  className="text-[9px] text-sky-500 transition-transform group-open:rotate-90"
+                >
+                  ▶
+                </span>
+                <span className="font-semibold">验收详情</span>
+                <span className="text-sky-700/80 dark:text-sky-300/80">点击展开完整交付内容</span>
+                {task.review.artifacts?.length ? (
+                  <span
+                    data-task-review-artifact-count={task.review.artifacts.length}
+                    className="ml-auto rounded-full bg-sky-500/15 px-1.5 text-[9px] font-medium text-sky-700 dark:text-sky-300"
+                  >
+                    {task.review.artifacts.length} 个关联文件／链接
+                  </span>
+                ) : null}
+              </summary>
+              <div className="space-y-2 border-t border-sky-500/20 px-2 py-2">
+                {task.review.summary ? (
+                  <div
+                    data-task-review-report=""
+                    className="max-h-96 select-text overflow-y-auto overscroll-contain rounded-md bg-background/55 px-2 py-1.5 text-[11px] leading-5 [scrollbar-color:rgba(161,161,170,0.32)_transparent] [scrollbar-width:thin]"
+                  >
+                    <NativeChatMarkdown
+                      rowKey={`task-review:${task.id}:${task.revision}`}
+                      content={task.review.summary}
+                      variant="document"
+                      className="text-[11px]"
+                      renderCodeBlock={NativeChatCodeBlock}
+                    />
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground">负责人本次提交未附带文字说明。</p>
+                )}
+                {task.review.artifacts?.length ? (
+                  <div data-task-review-artifacts="">
+                    <div className="mb-1 font-medium text-sky-800 dark:text-sky-200">
+                      关联文件与链接
+                    </div>
+                    <ul className="space-y-1">
+                      {task.review.artifacts.map((artifact, index) => {
+                        const Icon =
+                          artifact.kind === 'directory'
+                            ? FolderOpen
+                            : artifact.kind === 'url'
+                              ? Link2
+                              : FileText
+                        const name =
+                          artifact.path
+                            .replace(/[\\/]+$/, '')
+                            .split(/[\\/]/)
+                            .pop() || artifact.path
+                        return (
+                          <li
+                            key={`${artifact.path}:${index}`}
+                            className="flex items-start gap-1.5 rounded border border-sky-500/15 bg-background/50 px-1.5 py-1"
+                          >
+                            <Icon
+                              aria-hidden
+                              className="mt-0.5 size-3 shrink-0 text-sky-600 dark:text-sky-300"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-foreground">
+                                <span className="max-w-full select-text break-all font-medium">
+                                  {name}
+                                </span>
+                                <span className="rounded bg-muted px-1 text-[9px] text-muted-foreground">
+                                  {artifact.kind === 'directory'
+                                    ? '目录'
+                                    : artifact.kind === 'url'
+                                      ? '链接'
+                                      : artifact.kind === 'missing'
+                                        ? '提交时未找到'
+                                        : '文件'}
+                                </span>
+                              </div>
+                              {artifact.kind === 'url' ? (
+                                <a
+                                  href={artifact.path}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="block select-text break-all text-[10px] text-sky-600 hover:underline dark:text-sky-300"
+                                >
+                                  {artifact.path}
+                                </a>
+                              ) : (
+                                <div className="select-text break-all font-mono text-[9px] leading-4 text-muted-foreground">
+                                  {artifact.path}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              title="复制完整路径或链接"
+                              aria-label={`复制关联文件 ${name}`}
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(artifact.path).then(() => {
+                                  setCopiedArtifact(artifact.path)
+                                  window.setTimeout(
+                                    () =>
+                                      setCopiedArtifact((current) =>
+                                        current === artifact.path ? null : current
+                                      ),
+                                    1200
+                                  )
+                                })
+                              }}
+                              className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                            >
+                              {copiedArtifact === artifact.path ? (
+                                <Check aria-hidden className="size-3 text-emerald-500" />
+                              ) : (
+                                <Copy aria-hidden className="size-3" />
+                              )}
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            </details>
+          ) : task.status === 'review' ? (
+            <p
+              data-task-review-manual=""
+              className="mt-1.5 rounded-md border border-border/60 bg-muted/25 px-2 py-1 text-[10px] leading-4 text-muted-foreground"
             >
-              验收通过
-            </button>
-            <button
-              type="button"
-              disabled={!task.assigneeBotId}
-              onClick={() => {
-                setError(null)
-                setAskOpen((value) => !value)
-              }}
-              className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-700 hover:bg-amber-500/20 disabled:opacity-40 dark:text-amber-300"
+              该任务由主人手动提交验收，暂无负责人提交的详细验收报告。
+            </p>
+          ) : null}
+          {task.followUp ? (
+            <p
+              data-task-follow-up-status={task.followUp.status}
+              className={`mt-1.5 rounded-md border px-2 py-1 text-[10px] leading-4 ${
+                task.followUp.status === 'discussing'
+                  ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                  : 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300'
+              }`}
             >
-              追加询问
-            </button>
-            <button
-              type="button"
-              onClick={() => update({ status: 'in_progress' })}
-              className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/10"
-            >
-              退回修改
-            </button>
-          </>
-        ) : null}
-        {['claimed', 'in_progress', 'blocked'].includes(task.status) ? (
-          <button
-            type="button"
-            onClick={stop}
-            className="rounded border border-rose-500/35 px-1.5 py-0.5 text-[10px] text-rose-600 dark:text-rose-300"
-          >
-            <Square className="mr-0.5 inline size-2 fill-current" />
-            停止
-          </button>
-        ) : null}
-        {['done', 'stopped', 'failed', 'canceled'].includes(task.status) ? (
-          <button
-            type="button"
-            onClick={() => update({ status: task.assigneeBotId ? 'claimed' : 'pending' })}
-            className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/10"
-          >
-            <RefreshCw className="mr-0.5 inline size-2.5" />
-            重试
-          </button>
-        ) : null}
-        <span className="ml-auto text-[9px] text-muted-foreground">
-          权重 {task.weight} · r{task.revision}
-        </span>
-        <button
-          type="button"
-          aria-label={confirmDelete ? '确认删除任务' : '删除任务'}
-          title={confirmDelete ? '再次点击永久删除这条任务' : '删除任务'}
-          onClick={() => {
-            if (!confirmDelete) {
-              setConfirmDelete(true)
-              return
-            }
-            busy(collaborationActions.deleteTask(group, task.id, task.revision))
-          }}
-          className={
-            confirmDelete
-              ? 'inline-flex items-center gap-0.5 rounded bg-rose-500 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-rose-400'
-              : 'inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-rose-500/10 hover:text-rose-500'
-          }
-        >
-          <Trash2 className="size-3" />
-          {confirmDelete ? '确认删除' : '删除'}
-        </button>
-      </div>
-      {task.status === 'review' && task.review?.summary ? (
-        <div
-          data-task-review-summary={task.review.operationId}
-          className="mt-1.5 rounded-md border border-sky-500/25 bg-sky-500/[0.07] px-2 py-1 text-[10px] leading-4 text-sky-800 dark:text-sky-200"
-        >
-          <span className="font-medium">验收摘要：</span>
-          {task.review.summary.length > 240
-            ? `${task.review.summary.slice(0, 240)}…`
-            : task.review.summary}
-        </div>
-      ) : null}
-      {task.followUp ? (
-        <p
-          data-task-follow-up-status={task.followUp.status}
-          className={`mt-1.5 rounded-md border px-2 py-1 text-[10px] leading-4 ${
-            task.followUp.status === 'discussing'
-              ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-              : 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300'
-          }`}
-        >
-          {task.followUp.status === 'discussing'
-            ? `追加询问已发给 ${assign?.name ?? '负责人'}，等待其与用户讨论并提交决策。`
-            : `${assign?.name ?? '负责人'} 的决策已上报主 Agent，任务重新待验收。`}
-        </p>
-      ) : null}
-      {askOpen ? (
-        <div className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-2">
-          <textarea
-            aria-label={`追加询问 ${task.title}`}
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            rows={3}
-            maxLength={10000}
-            placeholder={`向 ${assign?.name ?? '负责人'} 追问交付细节、设计取舍或修改意见…`}
-            className="w-full resize-y rounded-md border border-border/70 bg-background/80 px-2 py-1.5 text-[11px] text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-amber-500/60"
-          />
-          <div className="mt-1.5 flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={!question.trim() || askPending}
-              onClick={sendFollowUp}
-              className="rounded-md bg-amber-500 px-2 py-1 text-[10px] font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-40"
-            >
-              {askPending ? '发送中…' : `发送给 ${assign?.name ?? '负责人'}`}
-            </button>
-            <button
-              type="button"
-              disabled={askPending}
-              onClick={() => {
-                setAskOpen(false)
-                setQuestion('')
-              }}
-              className="rounded-md px-2 py-1 text-[10px] text-muted-foreground hover:bg-foreground/10"
-            >
-              取消
-            </button>
-            <span className="ml-auto text-[9px] text-muted-foreground">负责人回复会出现在群聊</span>
-          </div>
-        </div>
-      ) : null}
-      {error ? (
-        <p role="alert" className="mt-1 text-[10px] text-rose-500">
-          {error}
-        </p>
-      ) : null}
+              {task.followUp.status === 'discussing'
+                ? `追加询问已发给 ${assign?.name ?? '负责人'}，等待其与用户讨论并提交决策。`
+                : `${assign?.name ?? '负责人'} 的决策已上报主 Agent，任务重新待验收。`}
+            </p>
+          ) : null}
+          {askOpen ? (
+            <div className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-2">
+              <textarea
+                aria-label={`追加询问 ${task.title}`}
+                value={question}
+                onChange={(event) => setQuestion(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' || event.shiftKey) return
+                  // IME candidate confirmation is not a send; Shift+Enter keeps the textarea's newline behavior.
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                  event.preventDefault()
+                  if (!question.trim() || askPending) return
+                  sendFollowUp()
+                }}
+                rows={3}
+                maxLength={10000}
+                placeholder={`向 ${assign?.name ?? '负责人'} 追问交付细节、设计取舍或修改意见…`}
+                className="w-full resize-y rounded-md border border-border/70 bg-background/80 px-2 py-1.5 text-[11px] text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-amber-500/60"
+              />
+              <div className="mt-1.5 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!question.trim() || askPending}
+                  onClick={sendFollowUp}
+                  className="rounded-md bg-amber-500 px-2 py-1 text-[10px] font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-40"
+                >
+                  {askPending ? '发送中…' : `发送给 ${assign?.name ?? '负责人'}`}
+                </button>
+                <button
+                  type="button"
+                  disabled={askPending}
+                  onClick={() => {
+                    setAskOpen(false)
+                    setQuestion('')
+                  }}
+                  className="rounded-md px-2 py-1 text-[10px] text-muted-foreground hover:bg-foreground/10"
+                >
+                  取消
+                </button>
+                <span className="ml-auto text-right text-[9px] text-muted-foreground">
+                  Enter 发送 · Shift+Enter 换行 · 负责人回复会出现在群聊
+                </span>
+              </div>
+            </div>
+          ) : null}
+          {error ? (
+            <p role="alert" className="mt-1 text-[10px] text-rose-500">
+              {error}
+            </p>
+          ) : null}
+        </>
+      )}
     </li>
   )
 }
@@ -561,7 +822,9 @@ export function BotGroupTaskPool({
   const leadCompletion = useBotGroupLeadCompletion(group.id)
   const completionHighlight = leadCompletion !== undefined
   const [open, setOpen] = useState(false)
-  const [reviewOnly, setReviewOnly] = useState(false)
+  type TaskFilter = 'all' | 'pending' | 'active' | 'review' | 'stopped' | 'failed' | 'done'
+  const [taskFilter, setTaskFilter] = useState<TaskFilter>('all')
+  const [collapseAll, setCollapseAll] = useState(false)
   const [reviewAssignee, setReviewAssignee] = useState<string | null>(null)
   const [dock, setDock] = useState<DockMode>('chat-edge')
   const [position, setPosition] = useState<Point>({ x: 0, y: TASK_POOL_TOP })
@@ -578,24 +841,49 @@ export function BotGroupTaskPool({
   const [description, setDescription] = useState('')
   const [assignee, setAssignee] = useState('')
   const [weight, setWeight] = useState('1')
+  // Subscribe to live member sessions so durable in_progress tasks can distinguish execution from waiting.
+  const sessionsRevision = useSyncExternalStore(
+    subscribeBotGroupMemberSessions,
+    getBotGroupMemberSessionsRevision,
+    () => 0
+  )
   const tasks = snapshot.tasks
   const done = tasks.filter((task) => task.status === 'done').length
-  const active = tasks.filter((task) =>
-    ['claimed', 'in_progress', 'blocked'].includes(task.status)
-  ).length
+  const inProgress = tasks.filter((task) => task.status === 'in_progress')
+  // Reading the revision makes the summary's live counts depend on every session-store update.
+  const executing =
+    sessionsRevision >= 0 ? inProgress.filter((task) => taskHasLiveAssignee(group, task)).length : 0
+  const waitingToContinue = inProgress.length - executing
+  const claimed = tasks.filter((task) => task.status === 'claimed').length
+  const blocked = tasks.filter((task) => task.status === 'blocked').length
   const pending = tasks.filter((task) => task.status === 'pending').length
   const review = tasks.filter((task) => task.status === 'review').length
-  const visibleTasks = reviewOnly
-    ? tasks.filter(
-        (task) =>
-          task.status === 'review' && (!reviewAssignee || task.assigneeBotId === reviewAssignee)
-      )
-    : tasks
-  const reviewAssigneeName = reviewAssignee
-    ? (members.find((member) => member.id === reviewAssignee)?.name ?? '该负责人')
-    : null
+  const stopped = tasks.filter((task) => ['stopped', 'canceled'].includes(task.status)).length
+  const abnormal = tasks.filter((task) => task.status === 'failed').length
+  const filterCounts: Record<TaskFilter, number> = {
+    all: tasks.length,
+    pending,
+    active: claimed + inProgress.length + blocked,
+    review,
+    stopped,
+    failed: abnormal,
+    done
+  }
+  const visibleTasks = tasks.filter((task) => {
+    if (taskFilter === 'all') return true
+    if (taskFilter === 'active') return ['claimed', 'in_progress', 'blocked'].includes(task.status)
+    if (taskFilter === 'stopped') return ['stopped', 'canceled'].includes(task.status)
+    if (taskFilter === 'done') return task.status === 'done'
+    if (taskFilter === 'review')
+      return task.status === 'review' && (!reviewAssignee || task.assigneeBotId === reviewAssignee)
+    return task.status === taskFilter
+  })
+  const reviewAssigneeName =
+    taskFilter === 'review' && reviewAssignee
+      ? (members.find((member) => member.id === reviewAssignee)?.name ?? '该负责人')
+      : null
   const clearReviewInbox = (): void => {
-    setReviewOnly(false)
+    setTaskFilter('all')
     setReviewAssignee(null)
   }
   const pinned = prefs.pinned
@@ -659,7 +947,7 @@ export function BotGroupTaskPool({
     () =>
       subscribeBotGroupReviewInbox((request) => {
         if (request.groupId !== group.id) return
-        setReviewOnly(true)
+        setTaskFilter('review')
         setReviewAssignee(request.botId ?? null)
         openPanel()
       }),
@@ -1108,7 +1396,7 @@ export function BotGroupTaskPool({
             )}
             <div
               data-task-pool-scroll=""
-              className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 text-xs [scrollbar-color:rgba(161,161,170,0.32)_transparent] [scrollbar-width:thin]"
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-5 text-xs [scrollbar-color:rgba(161,161,170,0.32)_transparent] [scrollbar-width:thin]"
             >
               <div
                 className="rounded-lg border border-border/50 bg-muted/30 p-2.5"
@@ -1128,68 +1416,104 @@ export function BotGroupTaskPool({
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-x-2 text-[10px] text-muted-foreground">
                   <span>待分配 {pending}</span>
-                  <span>执行中 {active}</span>
+                  <span data-task-pool-live-count={executing + claimed}>
+                    执行中 {executing + claimed}
+                  </span>
+                  {waitingToContinue > 0 ? (
+                    <span data-task-pool-idle-count={waitingToContinue}>
+                      待继续 {waitingToContinue}
+                    </span>
+                  ) : null}
+                  {blocked > 0 ? <span>等待依赖 {blocked}</span> : null}
                   <span>待验收 {review}</span>
+                  {stopped > 0 ? (
+                    <span data-task-pool-stopped-count={stopped}>已停止 {stopped}</span>
+                  ) : null}
+                  {abnormal > 0 ? (
+                    <span data-task-pool-failed-count={abnormal}>异常 {abnormal}</span>
+                  ) : null}
                   <span>已完成 {done}</span>
                 </div>
               </div>
               <div
                 className="mt-2 flex flex-wrap items-center gap-1.5"
+                data-task-pool-filters=""
                 data-task-pool-review-inbox=""
               >
+                {(
+                  [
+                    ['all', '全部'],
+                    ['pending', '待分配'],
+                    ['active', '进行中'],
+                    ['review', '待验收'],
+                    ['stopped', '已停止'],
+                    ['failed', '异常'],
+                    ['done', '已完成']
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    data-task-filter={key}
+                    aria-pressed={taskFilter === key}
+                    onClick={() => {
+                      setTaskFilter(key)
+                      setReviewAssignee(null)
+                    }}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] leading-4 transition-colors',
+                      taskFilter === key
+                        ? key === 'failed'
+                          ? 'border-rose-500/60 bg-rose-500/15 font-semibold text-rose-700 dark:text-rose-300'
+                          : key === 'stopped'
+                            ? 'border-zinc-500/60 bg-zinc-500/15 font-semibold text-zinc-700 dark:text-zinc-300'
+                            : key === 'review'
+                              ? 'border-orange-500/60 bg-orange-500/15 font-semibold text-orange-700 dark:text-orange-300'
+                              : 'border-foreground/25 bg-foreground/10 font-medium text-foreground'
+                        : 'border-transparent text-muted-foreground hover:bg-foreground/5'
+                    )}
+                  >
+                    {label}
+                    <span data-task-filter-count={key} className="tabular-nums opacity-80">
+                      {filterCounts[key]}
+                    </span>
+                  </button>
+                ))}
                 <button
                   type="button"
-                  aria-pressed={!reviewOnly}
-                  onClick={clearReviewInbox}
-                  className={cn(
-                    'rounded-full border px-2 py-0.5 text-[10px] leading-4 transition-colors',
-                    !reviewOnly
-                      ? 'border-foreground/25 bg-foreground/10 font-medium text-foreground'
-                      : 'border-transparent text-muted-foreground hover:bg-foreground/5'
-                  )}
+                  data-task-pool-collapse-all=""
+                  aria-pressed={collapseAll}
+                  title={
+                    collapseAll
+                      ? '展开任务池中全部任务详情'
+                      : '只保留全部任务的标题，点击每条任务的小箭头可单独展开'
+                  }
+                  onClick={() => setCollapseAll((value) => !value)}
+                  className="ml-auto inline-flex items-center gap-0.5 rounded-md border border-border/70 px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
                 >
-                  全部 {tasks.length}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={reviewOnly}
-                  onClick={() => {
-                    setReviewOnly(true)
-                    setReviewAssignee(null)
-                  }}
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] leading-4 transition-colors',
-                    reviewOnly
-                      ? 'border-orange-500/60 bg-orange-500/15 font-semibold text-orange-700 dark:text-orange-300'
-                      : 'border-orange-500/25 bg-orange-500/[0.06] text-orange-700 hover:bg-orange-500/10 dark:text-orange-300'
+                  {collapseAll ? (
+                    <ChevronDown className="size-3" />
+                  ) : (
+                    <ChevronRight className="size-3" />
                   )}
-                >
-                  待验收
-                  <span
-                    data-task-pool-review-count=""
-                    className="rounded-full bg-orange-500 px-1 text-[9px] font-bold leading-4 text-white"
-                  >
-                    {review}
-                  </span>
+                  {collapseAll ? '全部展开' : '全部折叠'}
                 </button>
-                {reviewOnly && reviewAssigneeName ? (
-                  <span
-                    data-task-pool-review-assignee=""
-                    className="text-[10px] text-muted-foreground"
-                  >
-                    仅 {reviewAssigneeName} 负责的任务
-                  </span>
-                ) : null}
-                {reviewOnly && reviewAssigneeName ? (
+              </div>
+              {taskFilter === 'review' && reviewAssigneeName ? (
+                <div
+                  data-task-pool-review-assignee=""
+                  className="mt-1 text-[10px] text-muted-foreground"
+                >
+                  仅 {reviewAssigneeName} 负责的任务
                   <button
                     type="button"
                     onClick={() => setReviewAssignee(null)}
-                    className="text-[10px] text-sky-600 hover:underline dark:text-sky-300"
+                    className="ml-1 text-sky-600 hover:underline dark:text-sky-300"
                   >
                     查看全部待验收
                   </button>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
               {error ? (
                 <div
                   role="alert"
@@ -1264,14 +1588,12 @@ export function BotGroupTaskPool({
                   还没有任务，先添加本群要完成的工作。
                 </p>
               ) : null}
-              {reviewOnly && visibleTasks.length === 0 ? (
+              {taskFilter !== 'all' && visibleTasks.length === 0 ? (
                 <p
                   data-task-pool-review-empty=""
                   className="mt-3 rounded-md border border-dashed border-orange-500/30 px-2 py-2 text-center text-[11px] text-muted-foreground"
                 >
-                  {reviewAssigneeName
-                    ? `${reviewAssigneeName} 当前没有待验收任务。`
-                    : '当前没有待验收任务。'}
+                  当前筛选条件下没有任务。
                 </p>
               ) : null}
               {GROUPS.map((section) => {
@@ -1285,8 +1607,9 @@ export function BotGroupTaskPool({
                     <ul className="space-y-1.5">
                       {items.map((task) => (
                         <TaskRow
-                          key={`${task.id}:${task.revision}`}
+                          key={`${task.id}:${task.revision}:${collapseAll ? 'collapsed' : 'expanded'}`}
                           group={group}
+                          forceCollapsed={collapseAll}
                           task={task}
                           members={members}
                           onLocateTurn={onLocateTurn}
@@ -1313,9 +1636,9 @@ export function BotGroupTaskPool({
               role="separator"
               aria-label="调整任务池高度"
               aria-orientation="horizontal"
-              title="拖动调整高度"
+              title="拖动调整高度（右侧滚动条槽位保留滚动）"
               onMouseDown={beginResize('bottom')}
-              className="absolute inset-x-0 bottom-0 z-20 h-1.5 cursor-ns-resize transition-colors hover:bg-amber-500/50"
+              className="absolute bottom-0 left-0 right-3 z-20 h-1.5 cursor-ns-resize transition-colors hover:bg-amber-500/50"
             />
             {!sidebarDocked ? (
               <div

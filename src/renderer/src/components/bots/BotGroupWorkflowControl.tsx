@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react'
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -18,12 +19,15 @@ import {
   setBotGroupAllowSubagents,
   setBotGroupLeadAgent,
   setBotGroupWorkflowMode,
+  toggleBotGroupLeadAgent,
   useBotGroupWorkflow,
+  workflowLeadBotIds,
+  type BotGroupWorkflowConfig,
   type BotGroupWorkflowMode
 } from './bot-group-workflow'
 import { BotAvatar } from './avatars/BotAvatar'
 
-/** Header selector for the experimental collaboration convention of this group. */
+/** 协作模式选择器：lead 可连续勾选多位主 Agent，strict 仍只允许一位执行 Agent。 */
 export function BotGroupWorkflowControl({
   group,
   members
@@ -33,16 +37,35 @@ export function BotGroupWorkflowControl({
 }): React.JSX.Element {
   const workflow = useBotGroupWorkflow(group.id)
   const mode = workflow?.config.mode ?? 'discuss'
-  const leadId = workflow?.config.leadBotId ?? null
+  const config: BotGroupWorkflowConfig = workflow?.config ?? {
+    mode,
+    leadBotIds: [],
+    leadBotId: null
+  }
+  const leadIds = workflowLeadBotIds(config)
   const localMembers = members.filter((member) => member.hostId === group.hostId)
-  const leadMember = localMembers.find((member) => member.id === leadId)
+  const localMemberIds = new Set(localMembers.map((member) => member.id))
+  const savedLocalLeadIds = leadIds.filter((botId) => localMemberIds.has(botId))
+  // strict 模式只把 leadBotIds[0] 当作执行 Agent；lead 模式展示全部已选主 Agent。
+  const activeLeadIds = mode === 'strict' ? leadIds.slice(0, 1) : leadIds
+  const leadId = activeLeadIds[0] ?? null
+  const activeLocalLeads = activeLeadIds
+    .map((botId) => localMembers.find((member) => member.id === botId))
+    .filter((member): member is BotRecord => Boolean(member))
+  const activeLocalLeadLabel = activeLocalLeads.map((member) => member.name).join('、')
+  const allowsSubagents = botGroupWorkflowAllowsSubagents(config)
   const selectMode = (next: BotGroupWorkflowMode): void => {
-    const lead = leadId && localMembers.some((member) => member.id === leadId) ? leadId : null
-    setBotGroupWorkflowMode(
-      group.id,
-      next,
-      next === 'lead' || next === 'strict' ? (lead ?? localMembers[0]?.id ?? null) : null
-    )
+    if (next === 'lead' || next === 'strict') {
+      if (savedLocalLeadIds.length > 0) {
+        // Keep the whole saved set: multi-lead survives lead↔strict and other mode switches.
+        setBotGroupWorkflowMode(group.id, next)
+        return
+      }
+      setBotGroupWorkflowMode(group.id, next, localMembers[0]?.id ?? null)
+      return
+    }
+    // Switching to a non-lead mode must not erase the saved lead set for the next switch back.
+    setBotGroupWorkflowMode(group.id, next)
   }
   return (
     <div
@@ -89,32 +112,19 @@ export function BotGroupWorkflowControl({
       {mode !== 'discuss' ? (
         <button
           type="button"
-          data-bot-subagents={
-            botGroupWorkflowAllowsSubagents(workflow?.config ?? { mode, leadBotId: null })
-              ? 'allowed'
-              : 'off'
-          }
-          aria-pressed={botGroupWorkflowAllowsSubagents(
-            workflow?.config ?? { mode, leadBotId: null }
-          )}
+          data-bot-subagents={allowsSubagents ? 'allowed' : 'off'}
+          aria-pressed={allowsSubagents}
           aria-label="允许成员调用自己的原生子 Agent"
           title={
-            botGroupWorkflowAllowsSubagents(workflow?.config ?? { mode, leadBotId: null })
+            allowsSubagents
               ? '已允许成员调用自己的原生子 Agent；点击禁用（实际能力取决于各 Agent 的提供商）'
               : '当前未授权调用原生子 Agent；点击允许（可能增加 token 与调用成本）'
           }
-          onClick={() =>
-            setBotGroupAllowSubagents(
-              group.id,
-              !botGroupWorkflowAllowsSubagents(workflow?.config ?? { mode, leadBotId: null })
-            )
-          }
-          className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] leading-4 transition-colors ${botGroupWorkflowAllowsSubagents(workflow?.config ?? { mode, leadBotId: null }) ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300' : 'border-border/80 bg-background/80 text-muted-foreground hover:bg-foreground/5'}`}
+          onClick={() => setBotGroupAllowSubagents(group.id, !allowsSubagents)}
+          className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] leading-4 transition-colors ${allowsSubagents ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300' : 'border-border/80 bg-background/80 text-muted-foreground hover:bg-foreground/5'}`}
         >
           子Agent：
-          {botGroupWorkflowAllowsSubagents(workflow?.config ?? { mode, leadBotId: null })
-            ? '允许'
-            : '禁用'}
+          {allowsSubagents ? '允许' : '禁用'}
         </button>
       ) : null}
       {mode === 'lead' || mode === 'strict' ? (
@@ -123,40 +133,90 @@ export function BotGroupWorkflowControl({
             <button
               type="button"
               aria-label={mode === 'lead' ? '选择主 Agent' : '选择严格省流执行 Agent'}
-              title="点击切换负责人"
+              title={
+                mode === 'lead'
+                  ? '点击选择主 Agent（可多选，菜单内可连续勾选）'
+                  : '点击切换执行 Agent'
+              }
               data-bot-workflow-lead={leadId ?? ''}
-              className="flex max-w-40 shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[11px] leading-4 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300"
+              data-bot-workflow-leads={activeLeadIds.join(',')}
+              className="flex max-w-48 shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[11px] leading-4 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300"
             >
               <span className="shrink-0 text-[10px] font-medium">
                 {mode === 'lead' ? '主 Agent' : '执行 Agent'}
               </span>
-              <span className="min-w-0 truncate font-semibold">{leadMember?.name ?? '请选择'}</span>
+              <span
+                className="min-w-0 truncate font-semibold"
+                title={activeLocalLeadLabel || undefined}
+              >
+                {activeLocalLeadLabel || '请选择'}
+              </span>
+              {mode === 'lead' && activeLocalLeads.length > 1 ? (
+                <span
+                  data-bot-workflow-lead-count={activeLocalLeads.length}
+                  className="shrink-0 rounded-full bg-amber-500/20 px-1 text-[10px] font-semibold leading-4"
+                >
+                  {activeLocalLeads.length}
+                </span>
+              ) : null}
               <ChevronDown aria-hidden className="size-3 shrink-0" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-56">
+          <DropdownMenuContent align="start" className="w-60">
             <DropdownMenuLabel>
-              {mode === 'lead' ? '选择主 Agent' : '选择执行 Agent'}
+              {mode === 'lead' ? '选择主 Agent（可多选）' : '选择执行 Agent'}
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuRadioGroup
-              value={leadId ?? ''}
-              onValueChange={(value) => setBotGroupLeadAgent(group.id, value || null)}
-            >
-              {localMembers.map((member) => (
-                <DropdownMenuRadioItem
-                  key={member.id}
-                  value={member.id}
-                  textValue={member.name}
-                  indicator="check"
-                >
-                  <BotAvatar bot={member} className="size-5 shrink-0" />
-                  <span className="truncate" title={member.name}>
-                    {member.name}
-                  </span>
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
+            {mode === 'lead' ? (
+              localMembers.map((member) => {
+                const selected = leadIds.includes(member.id)
+                return (
+                  <DropdownMenuCheckboxItem
+                    key={member.id}
+                    checked={selected}
+                    textValue={member.name}
+                    data-bot-workflow-lead-option={member.id}
+                    // Keep the menu open so several leads can be picked in one pass.
+                    onSelect={(event) => event.preventDefault()}
+                    onCheckedChange={() => toggleBotGroupLeadAgent(group.id, member.id)}
+                    className="flex items-center gap-2"
+                  >
+                    <BotAvatar bot={member} className="size-5 shrink-0" />
+                    <span className="truncate" title={member.name}>
+                      {member.name}
+                    </span>
+                  </DropdownMenuCheckboxItem>
+                )
+              })
+            ) : (
+              <DropdownMenuRadioGroup
+                value={leadId ?? ''}
+                onValueChange={(value) => setBotGroupLeadAgent(group.id, value || null)}
+              >
+                {localMembers.map((member) => (
+                  <DropdownMenuRadioItem
+                    key={member.id}
+                    value={member.id}
+                    textValue={member.name}
+                    indicator="check"
+                  >
+                    <BotAvatar bot={member} className="size-5 shrink-0" />
+                    <span className="truncate" title={member.name}>
+                      {member.name}
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            )}
+            {mode === 'lead' && localMembers.length > 1 ? (
+              <>
+                <DropdownMenuSeparator />
+                <div className="px-2 py-1.5 text-[10px] leading-4 text-muted-foreground">
+                  可同时勾选多位主 Agent：发送时全部
+                  @，要求各自独立拆解、交叉核验关键结论并标注分歧。切到「严格省流」后仅第一位直接回答。
+                </div>
+              </>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
@@ -166,7 +226,7 @@ export function BotGroupWorkflowControl({
 
 const WORKFLOW_DESCRIPTIONS: Record<BotGroupWorkflowMode, string> = {
   discuss: '保持现有群聊回复方式',
-  lead: '由选定的主 Agent 拆解、分配并汇总',
+  lead: '由选定的主 Agent 拆解、分配并汇总；可多选多位主 Agent 协同并交叉核验',
   claim: '成员先声明并认领任务，再分工执行',
   arena: '所有成员独立完成同一任务供比较',
   strict:

@@ -161,7 +161,7 @@ export function createBotTurnContext(
     const gen = compactionGeneration(sessionId)
     update(sessionId, rewoundBotTurnFiles(stored, held))
     const recorded = given.get(sessionId) ?? stored
-    const receiptVersion = record.version(stored.botId)
+    const receiptVersion = record.version(stored.memoryOwnerKey ?? stored.botId)
     const noteId = personTurn ? id : undefined
     const [entry, files, topics, work, recent, unanswered] = await Promise.all([
       relinked(sessionId, stored),
@@ -222,20 +222,32 @@ export function createBotTurnContext(
     return withOrcaRules(sessionId, entry, held, plan, id)
   }
   return {
-    launched: (sessionId, botId, folder, files, delivered, orcaRules, resumed, recordedKeys) => {
+    launched: (
+      sessionId,
+      botId,
+      folder,
+      files,
+      delivered,
+      orcaRules,
+      resumed,
+      recordedKeys,
+      memoryOwnerKey
+    ) => {
+      const ownerKey = memoryOwnerKey ?? botId
       if (!resumed) {
         turnEnd.clear(sessionId)
         firstRunEnd.clear(sessionId)
       }
-      record.started(botId, files.memory)
+      record.started(ownerKey, files.memory)
       given.set(
         sessionId,
         launchedBotTurnGiven({
           botId,
+          memoryOwnerKey: ownerKey,
           folder,
           files,
           delivered,
-          memoryRecord: record.version(botId),
+          memoryRecord: record.version(ownerKey),
           skillProjects: linkedProjectsKey(
             linkedSkills.launchScanned(sessionId),
             linkedSkills.launchDisabledSkills?.(sessionId)

@@ -5,6 +5,7 @@ import { printResult } from '../output/command-result-output'
 import { RuntimeClientError } from '../runtime/connection/types'
 import { sliceAtCodeUnitLimit } from '#shared/text/surrogate-safe-text-slice'
 import type { RuntimeClient } from '../runtime/client'
+import { callerChat } from '../automations/automation-caller-chat'
 import { getOptionalWorktreeSelector } from '../workspace-selection/workspace-selector'
 import { normalizeAgentReference } from '../tab-reference/copied-tab-reference'
 import {
@@ -50,14 +51,15 @@ export const AGENT_CONVERSATION_HANDLERS: Record<string, CommandHandler> = {
     const result = await callAgentMethod<WithAnnotatedHostScope<AgentListResult>>(
       client,
       'agent.list',
-      { ...(worktreeId ? { worktreeId } : {}), ...(state ? { state } : {}) }
+      { ...callerChat(), ...(worktreeId ? { worktreeId } : {}), ...(state ? { state } : {}) }
     )
     await annotateOmittedHostScope(result.result, client.environmentSelector)
     printResult(result, json, formatAgentList)
   },
   'agent show': async ({ flags, client, json }) => {
     const result = await callAgentMethod<AgentShowResult>(client, 'agent.show', {
-      id: normalizeAgentReference(getRequiredStringFlag(flags, 'id'))
+      id: normalizeAgentReference(getRequiredStringFlag(flags, 'id')),
+      ...callerChat()
     })
     printResult(result, json, formatAgentShow)
   },
@@ -71,6 +73,7 @@ export const AGENT_CONVERSATION_HANDLERS: Record<string, CommandHandler> = {
     }
     const result = await callAgentMethod<AgentReadResult>(client, 'agent.read', {
       id: normalizeAgentReference(getRequiredStringFlag(flags, 'id')),
+      ...callerChat(),
       ...(limit !== undefined ? { limit } : {})
     })
     printResult(result, json, formatAgentRead)

@@ -18,9 +18,35 @@ export function BotGroupConversationWidthHandles({
   width: number
   onChange: (width: number) => void
 }): React.JSX.Element {
+  const overlayRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<AbortController | null>(null)
   const [dragging, setDragging] = useState<WidthSide | null>(null)
+  const [availableWidth, setAvailableWidth] = useState(BOT_GROUP_CONVERSATION_MAX_WIDTH)
+  const effectiveMax = Math.max(BOT_GROUP_CONVERSATION_MIN_WIDTH, availableWidth)
+
+  // The width control follows the chat pane, including full-screen and sidebar resize.
+  useEffect(() => {
+    const overlay = overlayRef.current
+    if (!overlay) return
+    const measure = (): void => {
+      const next = Math.floor(overlay.getBoundingClientRect().width)
+      if (next > 0) setAvailableWidth(next)
+    }
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(overlay)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
+
+  const liveMaxWidth = (): number => {
+    const measured = Math.floor(overlayRef.current?.getBoundingClientRect().width ?? 0)
+    return Math.max(BOT_GROUP_CONVERSATION_MIN_WIDTH, measured > 0 ? measured : effectiveMax)
+  }
 
   useEffect(
     () => () => {
@@ -40,7 +66,10 @@ export function BotGroupConversationWidthHandles({
     const drag = new AbortController()
     dragRef.current = drag
     const startX = event.clientX
-    const startWidth = innerRef.current?.getBoundingClientRect().width ?? width
+    const startWidth = Math.min(
+      innerRef.current?.getBoundingClientRect().width ?? width,
+      liveMaxWidth()
+    )
     setDragging(side)
     document.body.style.cursor = 'col-resize'
     document.body.style.userSelect = 'none'
@@ -55,7 +84,7 @@ export function BotGroupConversationWidthHandles({
       'pointermove',
       (move) => {
         const delta = side === 'left' ? startX - move.clientX : move.clientX - startX
-        onChange(clampBotGroupConversationWidth(startWidth + delta))
+        onChange(clampBotGroupConversationWidth(startWidth + delta, liveMaxWidth()))
       },
       { signal: drag.signal }
     )
@@ -66,7 +95,9 @@ export function BotGroupConversationWidthHandles({
 
   return (
     <div
+      ref={overlayRef}
       data-bot-conversation-width-overlay=""
+      data-bot-conversation-available-width={effectiveMax}
       className="pointer-events-none absolute inset-0 z-30 flex justify-center"
     >
       <div
@@ -82,16 +113,26 @@ export function BotGroupConversationWidthHandles({
             aria-orientation="vertical"
             aria-label={`调整会话正文宽度（${side === 'left' ? '左' : '右'}边缘）`}
             aria-valuemin={BOT_GROUP_CONVERSATION_MIN_WIDTH}
-            aria-valuemax={BOT_GROUP_CONVERSATION_MAX_WIDTH}
+            aria-valuemax={effectiveMax}
             aria-valuenow={width}
             aria-valuetext={`${width}px`}
             data-bot-conversation-width-handle={side}
-            title="拖动调整会话正文宽度；双击恢复默认；聚焦后可用方向键微调"
+            title="拖动调整会话正文宽度，最大可铺满当前群聊区域；双击恢复默认；聚焦后可用方向键微调"
             onPointerDown={startDrag(side)}
-            onDoubleClick={() => onChange(BOT_GROUP_CONVERSATION_DEFAULT_WIDTH)}
+            onDoubleClick={() =>
+              onChange(
+                clampBotGroupConversationWidth(BOT_GROUP_CONVERSATION_DEFAULT_WIDTH, effectiveMax)
+              )
+            }
             onKeyDown={(event) => {
               if (event.metaKey || event.ctrlKey || event.altKey) return
-              const next = botGroupConversationWidthForKey(event.key, width, side, event.shiftKey)
+              const next = botGroupConversationWidthForKey(
+                event.key,
+                width,
+                side,
+                event.shiftKey,
+                effectiveMax
+              )
               if (next === null) return
               event.preventDefault()
               event.stopPropagation()

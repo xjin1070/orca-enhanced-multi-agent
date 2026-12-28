@@ -3,6 +3,7 @@ import { ArrowUpRight, Reply, X } from 'lucide-react'
 import { Trans } from 'react-i18next'
 import { i18n } from '@/i18n/i18n'
 import { cn } from '@/lib/class-names'
+import { NativeChatReplyPreview } from './NativeChatReplyQuoteChip'
 import { useTranslate } from '@/i18n/use-translate'
 import { formatAgentTypeLabel } from '../../../../../../shared/agent-status/presentation/agent-type-label'
 import {
@@ -165,38 +166,39 @@ function ReplyStripRow({
             {snippet}
           </span>
         ) : available ? (
-          <button
-            type="button"
-            title={showOriginal}
-            aria-label={`${showOriginal}: ${snippet}`}
-            onClick={(event) => {
-              // detail 0: activated from the keyboard (Enter or Space), not a pointer click.
-              const fromKeyboard = event.detail === 0
-              if (
-                !requestNativeChatMessageReveal(ref.current, target, {
-                  probe: false,
-                  focus: fromKeyboard
-                })
-              ) {
-                setAvailable(false)
-              }
-            }}
-            className={cn(
-              '@max-[16em]/reply:col-span-full @max-[16em]/reply:min-h-5 @max-[16em]/reply:justify-between @max-[16em]/reply:pr-1.5',
-              'group/snip flex min-w-0 flex-[1_1_10em] items-center gap-1 rounded-sm text-left text-muted-foreground',
-              'hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-            )}
-          >
-            <span
+          <NativeChatReplyPreview heading={words.label} excerpt={target.excerpt}>
+            <button
+              type="button"
+              aria-label={`${showOriginal}: ${snippet}`}
+              onClick={(event) => {
+                // detail 0: activated from the keyboard (Enter or Space), not a pointer click.
+                const fromKeyboard = event.detail === 0
+                if (
+                  !requestNativeChatMessageReveal(ref.current, target, {
+                    probe: false,
+                    focus: fromKeyboard
+                  })
+                ) {
+                  setAvailable(false)
+                }
+              }}
               className={cn(
-                EXCERPT_CLASS,
-                'group-hover/snip:underline group-focus-visible/snip:underline'
+                '@max-[16em]/reply:col-span-full @max-[16em]/reply:min-h-5 @max-[16em]/reply:justify-between @max-[16em]/reply:pr-1.5',
+                'group/snip flex min-w-0 flex-[1_1_10em] items-center gap-1 rounded-sm text-left text-muted-foreground',
+                'hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
               )}
             >
-              {snippet}
-            </span>
-            <ArrowUpRight aria-hidden className="size-3 shrink-0 opacity-70" />
-          </button>
+              <span
+                className={cn(
+                  EXCERPT_CLASS,
+                  'group-hover/snip:underline group-focus-visible/snip:underline'
+                )}
+              >
+                {snippet}
+              </span>
+              <ArrowUpRight aria-hidden className="size-3 shrink-0 opacity-70" />
+            </button>
+          </NativeChatReplyPreview>
         ) : (
           // The cue never truncates; only the snippet after it does, and its words stay in the title.
           <span

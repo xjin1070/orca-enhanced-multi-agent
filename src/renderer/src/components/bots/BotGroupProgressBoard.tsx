@@ -25,6 +25,7 @@ import {
   botGroupAssignmentDisplayLabel,
   BOT_GROUP_WORKFLOW_LABELS,
   useBotGroupWorkflow,
+  workflowActiveLeadBotIds,
   type BotGroupWorkflowAssignment
 } from './bot-group-workflow'
 import { BotGroupAnnouncement } from './BotGroupAnnouncement'
@@ -875,7 +876,15 @@ function CompactProgressSummary({
       data-bot-progress-compact=""
       className="mt-0.5 flex flex-wrap items-center gap-x-1.5 pl-3 text-[11px] leading-4 text-muted-foreground"
     >
-      <span>进行中 {card.inProgress}</span>
+      <span
+        title={
+          card.inProgress > 0 && card.workingSessions === 0
+            ? '任务已开始，但负责人当前没有运行中的会话，等待恢复或回写状态'
+            : undefined
+        }
+      >
+        {card.inProgress > 0 && card.workingSessions === 0 ? '待继续' : '进行中'} {card.inProgress}
+      </span>
       <span>· 已完成 {card.completed}</span>
       <span>· 未完成 {card.unfinished}</span>
       {context ? (
@@ -1045,7 +1054,16 @@ function ProgressCard({
       ) : (
         <>
           <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 pl-3 text-[11px] leading-4 text-muted-foreground">
-            <span>进行中 {card.inProgress}</span>
+            <span
+              title={
+                card.inProgress > 0 && card.workingSessions === 0
+                  ? '任务已开始，但负责人当前没有运行中的会话，等待恢复或回写状态'
+                  : undefined
+              }
+            >
+              {card.inProgress > 0 && card.workingSessions === 0 ? '待继续' : '进行中'}{' '}
+              {card.inProgress}
+            </span>
             <span>已完成 {card.completed}</span>
             <span>未完成 {card.unfinished}</span>
             {card.waiting > 0 ? <span>等待 {card.waiting}</span> : null}
@@ -1204,6 +1222,11 @@ export function BotGroupProgressBoard({
   )
   const totals = botGroupProgressTotals(cards)
   const localMembers = members.filter((member) => member.hostId === group.hostId)
+  // All selected leads in lead mode; only the first executor survives the strict slice inside the helper.
+  const workflowLeadIds = workflow ? workflowActiveLeadBotIds(workflow.config) : []
+  const workflowLeadLabel = workflowLeadIds
+    .map((botId) => members.find((member) => member.id === botId)?.name ?? '未选择')
+    .join('、')
   return (
     <div data-bot-collaboration-sidebar="" className="space-y-2">
       <BotGroupAnnouncement group={group} members={localMembers} />
@@ -1257,8 +1280,8 @@ export function BotGroupProgressBoard({
             >
               · {BOT_GROUP_WORKFLOW_LABELS[workflow.config.mode]}
               {(workflow.config.mode === 'lead' || workflow.config.mode === 'strict') &&
-              workflow.config.leadBotId
-                ? `（${workflow.config.mode === 'strict' ? '执行 Agent' : '主 Agent'}：${members.find((member) => member.id === workflow.config.leadBotId)?.name ?? '未选择'}）`
+              workflowLeadIds.length > 0
+                ? `（${workflow.config.mode === 'strict' ? '执行 Agent' : '主 Agent'}：${workflowLeadLabel}）`
                 : ''}
             </span>
           ) : null}
@@ -1283,7 +1306,7 @@ export function BotGroupProgressBoard({
                 onViewModeChange={(mode) => changeViewMode(card.key, mode)}
                 onAdaptiveToggle={() => toggleAdaptive(card.key)}
                 badge={
-                  workflow && workflow.config.leadBotId === bot?.id
+                  workflow && workflowLeadIds.includes(bot?.id ?? '')
                     ? workflow.config.mode === 'lead'
                       ? '主 Agent'
                       : workflow.config.mode === 'strict'
@@ -1293,7 +1316,8 @@ export function BotGroupProgressBoard({
                 }
                 assignment={bot ? workflow?.assignments[bot.id] : undefined}
                 waitingForLead={
-                  workflow?.config.mode === 'lead' && workflow.config.leadBotId !== bot?.id
+                  workflow?.config.mode === 'lead' &&
+                  (bot === undefined || !workflowLeadIds.includes(bot.id))
                 }
               />
             )

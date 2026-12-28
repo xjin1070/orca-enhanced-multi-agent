@@ -14,7 +14,7 @@ import { reserveGroupTurns } from './bot-group-turn-reservation'
 import type { BotGroupRuntime } from './bot-group-runtime'
 
 /** A finished member turn's reply: whole, as mentions read it, and as saved for room history. */
-type GroupMemberReply = { full: string; text: string }
+export type GroupMemberReply = { full: string; text: string }
 
 /** Wakes each member `reply` names, on a line of its own under the post `message` serves; mail
  *  turns (peer replies, worker reports) follow mentions too, and a person's Stop ends the chain. */
@@ -170,18 +170,19 @@ function markHandedOff(
 const EXCERPT_BEFORE = 1_000
 const EXCERPT_AFTER = 3_000
 
+const TEAM_CONTEXT_PREFIX = '<team_context coverage='
+
 /** `context` (the quoted history lines) holding the speaker's reply where it names this member: the
  *  saved reply when the mention is in it, else an excerpt around the mention, cut further around
- *  the mention until it alone fits the room-history budget. That line is kept and older lines go
- *  first to fit the rest. */
-function withNamingReply(
+ *  the mention until it alone fits the room-history budget. Legacy room history is a JSON array;
+ *  V1 team context is XML-like text and must never be parsed as that array. */
+export function withNamingReply(
   context: string,
-  speaker: BotGroupTurn,
+  speaker: Pick<BotGroupTurn, 'botId' | 'botName'>,
   reply: GroupMemberReply,
   mentionAt: number
 ): string {
-  const lines: unknown[] = JSON.parse(context)
-  const author = { kind: 'bot', id: speaker.botId, name: speaker.botName }
+  const author = { kind: 'bot' as const, id: speaker.botId, name: speaker.botName }
   const savedFrom = reply.full.length - reply.text.length
   const inSaved = mentionAt >= savedFrom
   const source = inSaved ? reply.text : reply.full
@@ -194,6 +195,10 @@ function withNamingReply(
     after = Math.floor(after / 2)
     text = excerpt(source, at, before, after)
   }
+  if (context.trimStart().startsWith(TEAM_CONTEXT_PREFIX)) {
+    return withTeamNamingReply(context, author, text)
+  }
+  const lines: unknown[] = JSON.parse(context)
   const index = lines.findIndex(
     (line) =>
       typeof line === 'object' &&
@@ -206,6 +211,20 @@ function withNamingReply(
   return index === -1
     ? fitBotGroupContext([...lines, { author, text }], 1)
     : fitBotGroupContext(lines, lines.length - index)
+}
+
+/** A dedicated, budget-bounded pinned block after V1 team history; never part of its JSON-shaped
+ *  legacy context and never dependent on the frozen prefix summary retaining the reply. */
+function withTeamNamingReply(
+  context: string,
+  author: { kind: 'bot'; id: string; name: string },
+  text: string
+): string {
+  // Escape HTML/XML-significant ASCII inside the JSON so reply/author text cannot close the block.
+  const quoted = JSON.stringify({ author, text }).replace(/[<>&]/g, (char) => {
+    return char === '<' ? '\\u003c' : char === '>' ? '\\u003e' : '\\u0026'
+  })
+  return `${context}\n<team_named_reply>\n${quoted}\n</team_named_reply>`
 }
 
 /** `source` from `before` units ahead of `at` to `after` units past it, marked where cut. */

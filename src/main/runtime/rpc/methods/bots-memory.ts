@@ -20,6 +20,8 @@ import type {
   BotMemoryHistoryView
 } from '../../../../shared/bots/bot-memory-history'
 import { botHomeFolder } from '../../../bots/bot-home'
+import { botGroupRoomMembers } from '../../../../shared/bots/bot-group'
+import type { BotGroup } from '../../../../shared/bots/bot-group'
 import { namedOrCallerBot } from './bots-caller-bot'
 import { readBotChats } from './bots-chats'
 import { isAgentRpcCaller } from '../callers/rpc-caller-identity'
@@ -51,6 +53,30 @@ function unnamedAuthor({ caller }: Pick<RpcContext, 'caller'>): BotMemoryAuthor 
   return isAgentRpcCaller(caller) ? { kind: 'owner', via: 'cli' } : { kind: 'owner' }
 }
 
+/** A native group seat addresses only its private memory namespace, never the shared Bot Home. */
+export function seatMemoryOf(
+  runtime: {
+    getExistingOrchestrationDbForReceipts?: () => {
+      listBotGroups?: () => readonly BotGroup[]
+    } | null
+  },
+  botId: string,
+  caller: string | undefined
+): { ownerKey: string; folder: string } | null {
+  if (!caller) return null
+  const groups = runtime.getExistingOrchestrationDbForReceipts?.()?.listBotGroups?.() ?? []
+  for (const group of groups) {
+    for (const member of botGroupRoomMembers(group).flat()) {
+      if (member.botId !== botId || member.sessionId !== caller || !member.seatHome) continue
+      return {
+        ownerKey: `seat:${member.seatHome.seatId}`,
+        folder: botHomeFolder({ folder: member.seatHome.folder })
+      }
+    }
+  }
+  return null
+}
+
 export const BOT_MEMORY_METHODS = [
   defineMethod({
     // The one way a fact leaves a bot's MEMORY.md: a turn end puts back any other removal.
@@ -61,10 +87,11 @@ export const BOT_MEMORY_METHODS = [
     handler: async (params, context) => {
       context.runtime.bots.assertEnabled()
       const { bot, caller } = namedOrCallerBot(params, context)
+      const seat = seatMemoryOf(context.runtime, bot.id, caller)
       return {
         forgot: await context.runtime.bots.memory.forget(
-          bot.id,
-          botHomeFolder(bot),
+          seat?.ownerKey ?? bot.id,
+          seat?.folder ?? botHomeFolder(bot),
           params.fact,
           caller ? { kind: 'bot', sessionId: caller } : unnamedAuthor(context)
         )
@@ -78,15 +105,16 @@ export const BOT_MEMORY_METHODS = [
     params: BotMemoryEdit,
     handler: async (params, context) => {
       context.runtime.bots.assertEnabled()
-      const { bot } = namedOrCallerBot(params, context)
+      const { bot, caller } = namedOrCallerBot(params, context)
+      const seat = seatMemoryOf(context.runtime, bot.id, caller)
       if (params.fact === undefined && params.text.trim() === '') {
         throw new InvalidArgumentError('Missing text')
       }
       // A Quick add the file already states changes nothing and leaves nothing to undo.
       let stated = false
       await context.runtime.bots.memory.change(
-        bot.id,
-        botHomeFolder(bot),
+        seat?.ownerKey ?? bot.id,
+        seat?.folder ?? botHomeFolder(bot),
         unnamedAuthor(context),
         (file) => {
           if (params.fact === undefined) {
@@ -123,8 +151,9 @@ export const BOT_MEMORY_METHODS = [
     handler: async (params, context) => {
       const { runtime } = context
       runtime.bots.assertEnabled()
-      const { bot } = namedOrCallerBot(params, context)
-      const listed = runtime.bots.memory.history(bot.id)
+      const { bot, caller } = namedOrCallerBot(params, context)
+      const seat = seatMemoryOf(context.runtime, bot.id, caller)
+      const listed = runtime.bots.memory.history(seat?.ownerKey ?? bot.id)
       let view = historyViews.get(listed)
       if (!view) {
         view = historyView(runtime, bot, listed)
@@ -140,9 +169,14 @@ export const BOT_MEMORY_METHODS = [
     params: BotMemoryUndo,
     handler: async (params, context) => {
       context.runtime.bots.assertEnabled()
-      const { bot } = namedOrCallerBot(params, context)
+      const { bot, caller } = namedOrCallerBot(params, context)
+      const seat = seatMemoryOf(context.runtime, bot.id, caller)
       return {
-        undone: await context.runtime.bots.memory.undo(bot.id, botHomeFolder(bot), params.id)
+        undone: await context.runtime.bots.memory.undo(
+          seat?.ownerKey ?? bot.id,
+          seat?.folder ?? botHomeFolder(bot),
+          params.id
+        )
       }
     }
   })

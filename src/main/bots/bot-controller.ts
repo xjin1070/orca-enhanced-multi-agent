@@ -1,4 +1,5 @@
 import { notifyLocalBotOwnershipGone } from '../persistence/window-ownership-item-gone'
+import { randomUUID } from 'node:crypto'
 import { BotShareNameChanges } from './sharing/bot-share-name-changes'
 import {
   type BotAllocationCheckpoint,
@@ -217,6 +218,32 @@ export class BotController {
         `group-${botFolderName(name)}`,
         name,
         agent
+      )
+    )
+  }
+
+  /** A private home for one bot group seat: its own memory owner, never the Bot's shared Home. */
+  createGroupSeatHome(name: string, agent: Bot['agent'], template: Bot, seatId = randomUUID()) {
+    const ownerId = `seat:${seatId}`
+    return this.serialize(() =>
+      makeBotsHome(
+        this.deps,
+        requireBotStore(this.deps.getStore()),
+        `group-seat-${seatId.slice(0, 8)}-${botFolderName(name)}`,
+        name,
+        agent,
+        async (path, folder) => {
+          // A seat has its own memory-record key. Reusing the Bot id here would let turn-end recovery
+          // compare two different files against one baseline and restore one seat's facts into another.
+          await writeBotHome(this.deps.filesystem, path, {
+            ...template,
+            id: ownerId,
+            name,
+            folder,
+            folderWorkspaceId: ''
+          })
+          await this.deps.filesystem.makeDirectory(join(path, 'workspace'))
+        }
       )
     )
   }

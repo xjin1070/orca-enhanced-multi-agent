@@ -106,6 +106,16 @@ async function memoryFiles(folder: string): Promise<TidyUpMemoryFile[]> {
   return files
 }
 
+function botHasIsolatedSeat(runtime: OrcaRuntimeService, botId: string): boolean {
+  if (process.env.ORCA_GROUP_SEAT_HOMES !== '1') return false
+  const groups = runtime.getExistingOrchestrationDbForReceipts()?.listBotGroups() ?? []
+  return groups.some((group) =>
+    [...group.members, ...(group.threads ?? []).flatMap((thread) => thread.members)].some(
+      (member) => member.botId === botId && member.seatHome !== undefined
+    )
+  )
+}
+
 export function runtimeTidyUpRunner(runtime: OrcaRuntimeService): BotTidyUpRunner {
   const existing = runners.get(runtime)
   if (existing) {
@@ -113,7 +123,11 @@ export function runtimeTidyUpRunner(runtime: OrcaRuntimeService): BotTidyUpRunne
   }
   const store = runtime.lookAround
   const runner = new BotTidyUpRunner({
-    bots: () => (runtime.bots.enabled() ? runtime.bots.list() : []),
+    // Old tidy reads and writes the shared Bot Home. Until it is owner-keyed, a bot with isolated seats is skipped entirely.
+    bots: () =>
+      runtime.bots.enabled()
+        ? runtime.bots.list().filter((bot) => !botHasIsolatedSeat(runtime, bot.id))
+        : [],
     unsettled: runtime.unsettledBotSessions,
     store,
     newChats: async (bot, since) => {

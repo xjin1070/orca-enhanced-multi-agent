@@ -1,7 +1,101 @@
-import type { BotGroup } from '../../shared/bots/bot-group'
+import {
+  botGroupRoomMembers,
+  type BotGroup,
+  type BotGroupMember
+} from '../../shared/bots/bot-group'
 import { runKeyedSerializedOperation } from '../../shared/concurrency/keyed-serialized-operations'
 import { releaseVerifiedGroupMail } from './bot-group-held-mail'
 import type { BotGroupRuntime } from './bot-group-runtime'
+
+export type BotGroupMemberSeat = { member: BotGroupMember; roomId: string }
+
+/** Every seat in the group: the original room first, then each thread's own sessions. */
+export function botGroupMemberSeats(group: BotGroup): BotGroupMemberSeat[] {
+  return [
+    ...group.members.map((member) => ({ member, roomId: '' })),
+    ...(group.threads ?? []).flatMap((thread) =>
+      thread.members.map((member) => ({ member, roomId: thread.id }))
+    )
+  ]
+}
+
+function appendMemberSeatEvents(
+  groups: BotGroupRuntime,
+  group: BotGroup,
+  kind: 'member.joined' | 'member.left' | 'member.paused',
+  seats: readonly BotGroupMemberSeat[],
+  now: number,
+  revisionScoped: boolean
+): number {
+  let created = 0
+  for (const { member, roomId } of seats) {
+    const baseKey = `member:${group.id}:${roomId}:${kind}:${member.sessionId}`
+    const result = groups.db.appendTeamEvent({
+      groupId: group.id,
+      roomId,
+      kind,
+      actor: { kind: 'owner' },
+      entityKind: 'member',
+      entityId: member.sessionId,
+      entityRevision: group.revision,
+      payload: {
+        botId: member.botId,
+        sessionId: member.sessionId,
+        roomId,
+        ...(member.seatHome ? { seatId: member.seatHome.seatId } : {}),
+        groupRevision: group.revision,
+        ...(kind === 'member.paused' ? { paused: true, scope: 'group' } : {})
+      },
+      sourceKind: 'member',
+      sourceKey: revisionScoped ? `${baseKey}:rev:${group.revision}` : baseKey,
+      createdAt: now
+    })
+    if (result.created) {
+      created += 1
+    }
+  }
+  return created
+}
+
+/** Record seats that really joined (a new group, a new bot, or a thread's fresh sessions). */
+export function appendBotGroupMemberJoinedEvents(
+  groups: BotGroupRuntime,
+  group: BotGroup,
+  seats: readonly BotGroupMemberSeat[],
+  now = Date.now()
+): number {
+  return appendMemberSeatEvents(groups, group, 'member.joined', seats, now, false)
+}
+
+/** Record seats removed by a membership edit; each old session leaves exactly once. */
+export function appendBotGroupMemberLeftEvents(
+  groups: BotGroupRuntime,
+  group: BotGroup,
+  seats: readonly BotGroupMemberSeat[],
+  now = Date.now()
+): number {
+  return appendMemberSeatEvents(groups, group, 'member.left', seats, now, false)
+}
+
+/** Record each seat that actually changes to paused in this revision; a repeated pause is not re-emitted. */
+export function appendBotGroupMemberPausedEvents(
+  groups: BotGroupRuntime,
+  previous: BotGroup,
+  next: BotGroup,
+  botId: string,
+  now = Date.now()
+): number {
+  const wasPaused = new Set(
+    botGroupMemberSeats(previous).flatMap(({ member }) =>
+      member.paused === true ? [member.sessionId] : []
+    )
+  )
+  const newlyPaused = botGroupMemberSeats(next).filter(
+    ({ member }) =>
+      member.botId === botId && member.paused === true && !wasPaused.has(member.sessionId)
+  )
+  return appendMemberSeatEvents(groups, next, 'member.paused', newlyPaused, now, true)
+}
 
 /** Whether this member's session is paused in its own group. Other groups use other member records. */
 export function botGroupMemberPausedForSession(
@@ -23,7 +117,9 @@ export async function setBotGroupMemberPaused(
     }
     const edit = (members: BotGroup['members']) =>
       members.map((member) => {
-        if (member.botId !== input.botId) return member
+        if (member.botId !== input.botId) {
+          return member
+        }
         const { paused: _previousPaused, ...rest } = member
         return input.paused ? { ...rest, paused: true } : rest
       })
@@ -40,7 +136,22 @@ export async function setBotGroupMemberPaused(
           }
         : {})
     }
-    groups.store.put(next)
+    groups.store.transaction(() => {
+      groups.store.put(next)
+      if (input.paused) {
+        // Pausing ends every outstanding operation of this Bot in this group, in all its rooms.
+        // Other members, other groups and already completed batches are outside the update.
+        groups.db.abandonTeamMemberBatches({
+          groupId: next.id,
+          memberIds: botGroupRoomMembers(next)
+            .flat()
+            .filter((member) => member.botId === input.botId)
+            .map((member) => member.sessionId),
+          now: Date.now()
+        })
+        appendBotGroupMemberPausedEvents(groups, previous, next, input.botId)
+      }
+    })
     return next
   })
   groups.changed(updated.id)

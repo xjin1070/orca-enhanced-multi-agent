@@ -2,6 +2,8 @@
 // theirs: images live in this host's attachment store under chat's limits, and every referenced
 // upload is claimed for each current room member so it outlives individual turns and sweeps with the room.
 import { botFailure, BotFailureError, type BotFailure } from '../../shared/bots/bot-failure-copy'
+import { botGroupOwnerVisibleText } from '../../shared/bots/bot-group-owner-display'
+
 import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import type { BotGroupMessage, BotGroupMessageImage } from '../../shared/bots/bot-group'
 import { stripSentImagePromptMarkers } from '../../shared/native-chat/transcript/images/native-chat-sent-image-prompt-markers'
@@ -79,7 +81,9 @@ export async function admitBotGroupMessageAttachments(
 /** One-line summary for thread titles and sidebar previews, handling image-only posts. */
 export function botGroupMessageSummary(message: Pick<BotGroupMessage, 'text' | 'images'>): string {
   const images = message.images ?? []
-  const prose = stripSentImagePromptMarkers(message.text, images.length).replace(/\s+/g, ' ').trim()
+  const prose = botGroupOwnerVisibleText(stripSentImagePromptMarkers(message.text, images.length))
+    .replace(/\s+/g, ' ')
+    .trim()
   if (prose) {
     return prose
   }

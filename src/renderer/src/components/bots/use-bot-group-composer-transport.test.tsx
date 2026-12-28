@@ -539,3 +539,124 @@ describe('useBotGroupComposerTransport host outage', () => {
     expect(result.current.transport.sendBlockedReason).toBeUndefined()
   })
 })
+
+describe('interactive group follow-up modes', () => {
+  beforeEach(() => {
+    callBotRpcMock.mockReset()
+    callBotRpcMock.mockImplementation(
+      async (
+        _group: BotGroup,
+        method: string,
+        params: { messageId: string; text: string; images?: string[] }
+      ) => {
+        if (method === 'bots.groups.collaboration.read')
+          return { announcement: null, reads: [], cards: [], cardDeliveries: [] }
+        if (method === 'bots.groups.stop') return { results: [{ ok: true }] }
+        return { message: makeServerMessage(params.messageId, params.text, params.images ?? []) }
+      }
+    )
+  })
+
+  it('defaults to steer and maps the alternate send intent to queue for the same draft', async () => {
+    const onSent = vi.fn()
+    const chosen = {
+      isWorking: true,
+      queuedMessages: { steerInterrupts: false, cards: [] },
+      capturePresentation: () => () => true
+    } as never
+    const { result } = renderHook(() =>
+      useBotGroupComposerTransport({
+        roomId: remoteGroup.id,
+        threadId: undefined,
+        group: remoteGroup,
+        bots: [],
+        chosen,
+        targetBotId: 'bot-1',
+        onSent,
+        onError: vi.fn()
+      })
+    )
+    expect(result.current.transport.sendFollowUp).toEqual({ action: 'steer', offersChoice: true })
+    expect(result.current.transport.steerInterrupts).toBe(false)
+    await act(async () => {
+      expect(await result.current.transport.send('先看这个', [])).toBe(true)
+    })
+    await act(async () => {
+      expect(await result.current.transport.send('做完再处理这个', [], { alternate: true })).toBe(
+        true
+      )
+    })
+    const sends = callBotRpcMock.mock.calls.filter(
+      (call: unknown[]) => call[1] === 'bots.groups.send'
+    )
+    expect(sends.map((call: unknown[]) => (call[2] as { followUps: string }).followUps)).toEqual([
+      'steer',
+      'queue'
+    ])
+    expect(
+      sends.map((call: unknown[]) => (call[2] as { followUpDelivery?: string }).followUpDelivery)
+    ).toEqual(['steer', 'queue'])
+    expect(
+      callBotRpcMock.mock.calls.some((call: unknown[]) => call[1] === 'bots.groups.stop')
+    ).toBe(false)
+    expect(onSent).toHaveBeenCalledTimes(2)
+  })
+
+  it('interrupts the running turn and waits for confirmation before sending when steer is implemented as interrupt-and-send', async () => {
+    const order: string[] = []
+    callBotRpcMock.mockImplementation(
+      async (
+        _group: BotGroup,
+        method: string,
+        params: { messageId: string; text: string; images?: string[] }
+      ) => {
+        if (method === 'bots.groups.collaboration.read')
+          return { announcement: null, reads: [], cards: [], cardDeliveries: [] }
+        order.push(method)
+        if (method === 'bots.groups.stop') {
+          await new Promise((resolve) => setTimeout(resolve, 15))
+          return { results: [{ ok: true }] }
+        }
+        return { message: makeServerMessage(params.messageId, params.text, params.images ?? []) }
+      }
+    )
+    const chosen = {
+      isWorking: true,
+      queuedMessages: { steerInterrupts: true, cards: [] },
+      capturePresentation: () => () => true
+    } as never
+    const onError = vi.fn()
+    const { result } = renderHook(() =>
+      useBotGroupComposerTransport({
+        roomId: remoteGroup.id,
+        threadId: undefined,
+        group: remoteGroup,
+        bots: [],
+        chosen,
+        targetBotId: 'bot-1',
+        onSent: vi.fn(),
+        onError
+      })
+    )
+    expect(result.current.transport.steerInterrupts).toBe(true)
+    await act(async () => {
+      expect(await result.current.transport.send('停一下，改成这个', [])).toBe(true)
+    })
+    expect(order).toEqual(['bots.groups.stop', 'bots.groups.send'])
+    expect(callBotRpcMock).toHaveBeenCalledWith(
+      remoteGroup,
+      'bots.groups.stop',
+      expect.objectContaining({ groupId: remoteGroup.id, botId: 'bot-1' })
+    )
+    expect(callBotRpcMock).toHaveBeenCalledWith(
+      remoteGroup,
+      'bots.groups.send',
+      expect.objectContaining({
+        followUps: 'steer',
+        followUpDelivery: 'interrupt',
+        text: expect.stringContaining('停一下，改成这个')
+      })
+    )
+    expect(onError.mock.calls.every((call) => call[0] === null)).toBe(true)
+  })
+})

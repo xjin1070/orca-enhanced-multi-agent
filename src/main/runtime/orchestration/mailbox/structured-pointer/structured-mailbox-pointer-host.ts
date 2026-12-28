@@ -280,6 +280,8 @@ export function createStructuredMailboxPointerHost(
       let outcome: StructuredSessionTurnOutcome
       try {
         assertMailMaySettleRewind(host, input)
+        // Preparation is part of the input, before fingerprinting/journaling, so retries see the same body.
+        const preparedBody = owner?.prepareBody?.(input) ?? input.body
         outcome = await sendAgentTurn({
           kind: 'structured-session',
           host,
@@ -288,7 +290,7 @@ export function createStructuredMailboxPointerHost(
             ? structuredPointerCallerKey(input.dispatchId)
             : structuredSessionPointerCallerKey(input.sessionId),
           turn: {
-            body: input.body,
+            body: preparedBody,
             // A person's message: queued behind running work or a question, one handed over per turn.
             delivery: 'queue',
             operationId: input.operationId,

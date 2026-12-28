@@ -29,10 +29,20 @@ afterEach(() => {
 const names = { ds: 'DS', codex: 'Codex', claude: 'Claudebot' }
 describe('prototype Agent Collaboration workflow modes', () => {
   it('defaults to discuss, persists modes, annotates prompts and seeds only the lead for coordinator mode', () => {
-    expect(botGroupWorkflowState('g').config).toEqual({ mode: 'discuss', leadBotId: null })
-    expect(workflowOutgoingText({ mode: 'discuss', leadBotId: null }, names, 'hello')).toBe('hello')
+    expect(botGroupWorkflowState('g').config).toEqual({
+      mode: 'discuss',
+      leadBotIds: [],
+      leadBotId: null
+    })
+    expect(
+      workflowOutgoingText({ mode: 'discuss', leadBotIds: [], leadBotId: null }, names, 'hello')
+    ).toBe('hello')
     setBotGroupWorkflowMode('g', 'lead', 'ds')
-    expect(botGroupWorkflowState('g').config).toEqual({ mode: 'lead', leadBotId: 'ds' })
+    expect(botGroupWorkflowState('g').config).toEqual({
+      mode: 'lead',
+      leadBotIds: ['ds'],
+      leadBotId: 'ds'
+    })
     expect(workflowOutgoingText(botGroupWorkflowState('g').config, names, '写论文')).toContain(
       '@DS 〔主 Agent 统筹〕'
     )
@@ -98,7 +108,12 @@ describe('prototype Agent Collaboration workflow modes', () => {
   it('strict token-saving mode targets one executor, forbids handoff/exploration and seeds only that Agent', () => {
     setBotGroupWorkflowMode('strict-room', 'strict', 'ds')
     const config = botGroupWorkflowState('strict-room').config
-    expect(config).toEqual({ mode: 'strict', leadBotId: 'ds', allowSubagents: false })
+    expect(config).toEqual({
+      mode: 'strict',
+      leadBotIds: ['ds'],
+      leadBotId: 'ds',
+      allowSubagents: false
+    })
     const outgoing = workflowOutgoingText(config, names, '总结这个函数')
     expect(outgoing).toContain('@DS 〔严格省流〕')
     expect(outgoing).toContain('不转交、不@其他成员')
@@ -175,14 +190,22 @@ describe('prototype Agent Collaboration workflow modes', () => {
   })
 
   it('creates durable claim and lead tasks, emits task-pool instructions and projects backend progress', () => {
-    expect(botGroupWorkflowTaskDraft({ mode: 'discuss', leadBotId: null }, '做设计')).toBeNull()
-    expect(botGroupWorkflowTaskDraft({ mode: 'claim', leadBotId: null }, '/compact')).toBeNull()
-    expect(botGroupWorkflowTaskDraft({ mode: 'claim', leadBotId: null }, '做设计')).toEqual({
+    expect(
+      botGroupWorkflowTaskDraft({ mode: 'discuss', leadBotIds: [], leadBotId: null }, '做设计')
+    ).toBeNull()
+    expect(
+      botGroupWorkflowTaskDraft({ mode: 'claim', leadBotIds: [], leadBotId: null }, '/compact')
+    ).toBeNull()
+    expect(
+      botGroupWorkflowTaskDraft({ mode: 'claim', leadBotIds: [], leadBotId: null }, '做设计')
+    ).toEqual({
       title: '做设计',
       description: '做设计',
       assigneeBotId: null
     })
-    expect(botGroupWorkflowTaskDraft({ mode: 'lead', leadBotId: 'ds' }, '写论文')).toEqual({
+    expect(
+      botGroupWorkflowTaskDraft({ mode: 'lead', leadBotIds: ['ds'], leadBotId: 'ds' }, '写论文')
+    ).toEqual({
       title: '统筹：写论文',
       description: '写论文',
       assigneeBotId: 'ds',
@@ -212,7 +235,10 @@ describe('prototype Agent Collaboration workflow modes', () => {
     expect(claimNotice).toContain('taskId：task-claim · revision：1')
     expect(claimNotice).toContain('orca bot task claim --task task-claim --revision 1')
     expect(claimNotice).toContain('--status in_progress --progress')
-    expect(claimNotice).toContain('--status review --progress 95')
+    expect(claimNotice).toContain(
+      '--status review --progress 100 --delivery-file <验收报告.md> --artifact'
+    )
+    expect(claimNotice).toContain('只写一行“已完成”不视为完整交付')
     reconcileBotGroupWorkflowTasks('durable-claim', [
       { ...claimTask, assigneeBotId: 'codex', status: 'claimed', revision: 2 }
     ])

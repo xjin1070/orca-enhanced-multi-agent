@@ -137,8 +137,16 @@ export function listBotGroupReplyIntents(
         0 AS ended_at
       FROM bot_group_mail_reply_wakes w JOIN bot_group_messages m ON m.id = w.message_id
       JOIN bot_group_operations o ON o.operation_id = json_extract(m.record, '$.turns[0].operationId')
-      WHERE w.id > ? AND NOT EXISTS (SELECT 1 FROM bot_group_reply_intents i
-        WHERE i.session_id = w.session_id AND i.turn_id = 'wake:' || o.operation_id)
+      WHERE w.id > ?
+        AND substr(m.id, 1, 5) = 'mail:'
+        AND json_extract(m.record, '$.turns[0].mailbox') IS 1
+        AND json_type(m.record, '$.turns[0].sessionId') = 'text'
+        AND w.session_id = json_extract(m.record, '$.turns[0].sessionId')
+        AND json_type(m.record, '$.turns[0].reply') IS NULL
+        AND json_type(m.record, '$.turns[0].error') IS NULL
+        AND coalesce(json_extract(m.record, '$.turns[0].revoked'), 0) IS NOT 1
+        AND NOT EXISTS (SELECT 1 FROM bot_group_reply_intents i
+          WHERE i.session_id = w.session_id AND i.turn_id = 'wake:' || o.operation_id)
       ORDER BY w.id LIMIT 32`
     : `SELECT ${INTENT_COLUMNS} FROM bot_group_reply_intents WHERE reply_order > ? ORDER BY reply_order LIMIT 32`
   return this.db.prepare(select).all(afterOrder).map(intentFromRow)

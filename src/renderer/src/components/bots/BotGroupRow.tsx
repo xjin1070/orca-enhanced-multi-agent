@@ -1,5 +1,5 @@
 import { botSidebarEntryKey } from './bot-sidebar-entry-keys'
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useState, useSyncExternalStore } from 'react'
 import { useBotHostDown } from '@/lib/bot-host-views'
 import { botRefKey, callBotRpc } from '@/lib/bot-hosts'
 import { Trash2, Users } from 'lucide-react'
@@ -21,6 +21,12 @@ import { BotNeedsYouBadge } from './BotNeedsYouBadge'
 import { botRowLineAge, BotHoverLatestLine, BotRowLineView } from './BotRowActivityLine'
 import { selectBotGroupRowLine, type BotRowLine } from './bot-row-activity-line'
 import { botGroupStatus } from '../../../../shared/bots/bot-group-status'
+import { botGroupRoomMembers } from '../../../../shared/bots/bot-group'
+import {
+  botGroupMemberSessionSnapshot,
+  getBotGroupMemberSessionsRevision,
+  subscribeBotGroupMemberSessions
+} from './bot-group-member-session'
 import { useMovedGroupStatus } from './bot-feed-home-status'
 import { BotSidebarRow, type BotSidebarRowSelection } from './BotSidebarRow'
 import { BotRowWindowMenuItems } from './BotRowWindowMenuItems'
@@ -93,7 +99,23 @@ export function BotGroupRow({
     null
   )
   const movedStatus = useMovedGroupStatus(group, !offline && Boolean(windowMarkerKey))
-  const status = windowMarkerKey ? movedStatus : storeStatus
+  // The provider pane map can retain a fresh-looking `working` entry after the turn settled.
+  // These are the same live member snapshots the collaboration board reads, so the sidebar cannot keep spinning alone.
+  const sessionsRevision = useSyncExternalStore(
+    subscribeBotGroupMemberSessions,
+    getBotGroupMemberSessionsRevision,
+    () => 0
+  )
+  const liveWorking =
+    sessionsRevision >= 0 &&
+    botGroupRoomMembers(group)
+      .flat()
+      .some((member) => {
+        const session = botGroupMemberSessionSnapshot(member.sessionId)
+        return session?.isWorking === true || session?.busy === true
+      })
+  const rawStatus = windowMarkerKey ? movedStatus : storeStatus
+  const status = rawStatus === 'permission' ? 'permission' : liveWorking ? 'working' : null
   const entry = useMemo(
     () => [{ id: botSidebarEntryKey(group), kind: 'group' as const, group, home }],
     [group, home]

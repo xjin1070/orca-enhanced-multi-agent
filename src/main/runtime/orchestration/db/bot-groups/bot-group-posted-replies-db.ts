@@ -10,6 +10,19 @@ import type { OrchestrationDbConnection } from '../orchestration-db'
 
 const DETACHED_REPLY_LIMIT = 40
 const FULL_WAKE_RECORD_LIMIT = 32 * 1024
+
+const settledTurn = (record: string) => `json_type(${record}, '$.turns[0].reply') IS NOT NULL
+  OR json_type(${record}, '$.turns[0].error') IS NOT NULL
+  OR json_extract(${record}, '$.turns[0].revoked') IS 1`
+
+// Recovery belongs to every real mailbox turn, not only detached follow-up replies.
+const mailboxTurn = (alias: string) => `substr(${alias}.id, 1, 5) = 'mail:'
+  AND json_extract(${alias}.record, '$.turns[0].mailbox') IS 1
+  AND json_type(${alias}.record, '$.turns[0].sessionId') = 'text'`
+
+const unsettledMailboxTurn = (alias: string) =>
+  `(${mailboxTurn(alias)}) AND NOT (${settledTurn(`${alias}.record`)})`
+
 export function ensureBotGroupReplyTables({ db }: OrchestrationDbConnection): void {
   const legacy = db
     .prepare(`SELECT 1 FROM pragma_table_info('bot_group_mail_reply_wakes')
@@ -33,9 +46,7 @@ export function ensureBotGroupReplyTables({ db }: OrchestrationDbConnection): vo
       throw error
     }
   }
-  const settled = `json_type(NEW.record, '$.turns[0].reply') IS NOT NULL
-    OR json_type(NEW.record, '$.turns[0].error') IS NOT NULL
-    OR json_extract(NEW.record, '$.turns[0].revoked') IS 1`
+  const settled = settledTurn('NEW.record')
   db.exec(`CREATE TABLE IF NOT EXISTS bot_group_posted_replies (
       id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL UNIQUE,
       message_id TEXT NOT NULL UNIQUE,
@@ -47,20 +58,22 @@ export function ensureBotGroupReplyTables({ db }: OrchestrationDbConnection): vo
       ON bot_group_posted_replies(group_id, thread_id, id);
     CREATE TABLE IF NOT EXISTS bot_group_mail_reply_wakes (id INTEGER PRIMARY KEY AUTOINCREMENT, message_id TEXT NOT NULL UNIQUE, session_id TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS bot_group_mail_reply_wakes_session ON bot_group_mail_reply_wakes(session_id);
+    DROP TRIGGER IF EXISTS bot_group_messages_insert_mail_reply_wake;
+    DROP TRIGGER IF EXISTS bot_group_messages_update_mail_reply_wake;
     CREATE TRIGGER IF NOT EXISTS bot_group_messages_drop_mail_reply_wake AFTER DELETE ON bot_group_messages
       BEGIN DELETE FROM bot_group_mail_reply_wakes WHERE message_id = OLD.id; END;
     CREATE TRIGGER IF NOT EXISTS bot_group_messages_insert_mail_reply_wake AFTER INSERT ON bot_group_messages
-      WHEN substr(NEW.id, 1, 5) = 'mail:' AND json_extract(NEW.record, '$.mailFollowUp') IS 1
-        AND NOT (${settled})
+      WHEN ${unsettledMailboxTurn('NEW')}
       BEGIN INSERT OR IGNORE INTO bot_group_mail_reply_wakes(message_id, session_id)
         VALUES (NEW.id, json_extract(NEW.record, '$.turns[0].sessionId')); END;
     CREATE TRIGGER IF NOT EXISTS bot_group_messages_update_mail_reply_wake AFTER UPDATE OF record ON bot_group_messages
-      WHEN substr(NEW.id, 1, 5) = 'mail:' AND NEW.record <> OLD.record AND
-        coalesce(json_extract(NEW.record, '$.mailFollowUp'), json_extract(OLD.record, '$.mailFollowUp')) IS 1
+      WHEN substr(NEW.id, 1, 5) = 'mail:' AND NEW.record <> OLD.record
       BEGIN
-        DELETE FROM bot_group_mail_reply_wakes WHERE message_id = NEW.id AND (${settled});
+        DELETE FROM bot_group_mail_reply_wakes WHERE message_id = NEW.id
+          AND (${settled} OR NOT (${mailboxTurn('NEW')}));
         INSERT OR IGNORE INTO bot_group_mail_reply_wakes(message_id, session_id)
-          SELECT NEW.id, json_extract(NEW.record, '$.turns[0].sessionId') WHERE NOT (${settled});
+          SELECT NEW.id, json_extract(NEW.record, '$.turns[0].sessionId')
+          WHERE ${unsettledMailboxTurn('NEW')};
       END;
     CREATE TRIGGER IF NOT EXISTS bot_group_messages_drop_posted_reply AFTER DELETE ON bot_group_messages
       BEGIN DELETE FROM bot_group_posted_replies WHERE message_id = OLD.id; END;
@@ -85,6 +98,15 @@ export function ensureBotGroupReplyTables({ db }: OrchestrationDbConnection): vo
   }
   db.exec(`CREATE INDEX IF NOT EXISTS bot_group_posted_replies_tie
     ON bot_group_posted_replies(reply_tie) WHERE reply_tie IS NOT NULL`)
+  // Reconcile wakes for rows written by older triggers: keep valid rows in place, add missing
+  // mailboxes and remove orphans or settled/ineligible rows. Running this on every open is idempotent.
+  db.exec(`DELETE FROM bot_group_mail_reply_wakes
+    WHERE NOT EXISTS (SELECT 1 FROM bot_group_messages m
+      WHERE m.id = bot_group_mail_reply_wakes.message_id
+        AND ${unsettledMailboxTurn('m')});
+    INSERT OR IGNORE INTO bot_group_mail_reply_wakes(message_id, session_id)
+      SELECT m.id, json_extract(m.record, '$.turns[0].sessionId') FROM bot_group_messages m
+      WHERE ${unsettledMailboxTurn('m')};`)
 }
 
 export function postBotGroupReply(

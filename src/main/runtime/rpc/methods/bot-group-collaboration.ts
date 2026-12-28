@@ -3,6 +3,9 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { z } from 'zod'
 import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
+import { projectTaskCreated, projectTaskRevision } from './task-team-events'
+import { appendTeamEvent } from '../../orchestration/db/bot-groups/team-events-db'
+import type { TeamEventInput } from '../../../../shared/bots/team-context-types'
 import type {
   BotGroupAnnouncement,
   BotGroupAnnouncementAttachment,
@@ -212,6 +215,38 @@ export async function waitCollaboration(
   return snapshot
 }
 
+/** Group-wide announcement projection: text and version are preserved; attachment bytes and host paths stay out of the event log. */
+export function announcementPublishedEventInput(
+  announcement: BotGroupAnnouncement
+): TeamEventInput {
+  return {
+    groupId: announcement.groupId,
+    roomId: null,
+    kind: 'announcement.published',
+    actor: { kind: 'owner' },
+    entityKind: 'announcement',
+    entityId: `announcement:${announcement.groupId}`,
+    entityRevision: announcement.version,
+    payload: {
+      groupId: announcement.groupId,
+      version: announcement.version,
+      title: announcement.title,
+      text: announcement.text,
+      publishedAt: announcement.publishedAt,
+      attachments: announcement.attachments.map((file) => ({
+        id: file.id,
+        name: file.name,
+        mime: file.mime,
+        bytes: file.bytes,
+        kind: file.kind
+      }))
+    },
+    sourceKind: 'announcement',
+    sourceKey: `announcement:${announcement.groupId}:v${announcement.version}`,
+    createdAt: announcement.publishedAt
+  }
+}
+
 export function publishAnnouncement(
   runtime: unknown,
   input: z.infer<typeof BotGroupAnnouncementPublish>,
@@ -258,9 +293,27 @@ export function publishAnnouncement(
     attachments,
     publishedAt: Date.now()
   }
-  db.prepare(
-    'INSERT INTO bot_group_announcements(group_id, version, record, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(group_id) DO UPDATE SET version=excluded.version, record=excluded.record, updated_at=excluded.updated_at'
-  ).run(input.groupId, announcement.version, JSON.stringify(announcement), announcement.publishedAt)
+  db.exec('SAVEPOINT announcement_publish')
+  try {
+    db.prepare(
+      'INSERT INTO bot_group_announcements(group_id, version, record, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(group_id) DO UPDATE SET version=excluded.version, record=excluded.record, updated_at=excluded.updated_at'
+    ).run(
+      input.groupId,
+      announcement.version,
+      JSON.stringify(announcement),
+      announcement.publishedAt
+    )
+    appendTeamEvent.call(
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: publishAnnouncement is only wired to the runtime service whose getOrchestrationDb() is this OrchestrationDb connection.
+      (runtime as RuntimeWithDb).getOrchestrationDb(),
+      announcementPublishedEventInput(announcement)
+    )
+    db.exec('RELEASE announcement_publish')
+  } catch (error) {
+    db.exec('ROLLBACK TO announcement_publish')
+    db.exec('RELEASE announcement_publish')
+    throw error
+  }
   return announcement
 }
 
@@ -286,7 +339,7 @@ const TRANSITIONS: Record<BotGroupTaskStatus, readonly BotGroupTaskStatus[]> = {
   in_progress: ['review', 'done', 'blocked', 'failed', 'stopped', 'claimed'],
   blocked: ['pending', 'claimed', 'in_progress', 'canceled'],
   review: ['done', 'in_progress', 'failed', 'canceled'],
-  done: ['in_progress', 'canceled'],
+  done: ['in_progress', 'claimed', 'pending', 'canceled'],
   stopped: ['in_progress', 'claimed', 'pending', 'canceled'],
   failed: ['in_progress', 'claimed', 'canceled'],
   canceled: ['pending', 'claimed']
@@ -337,12 +390,21 @@ export function createTask(
   }
   const ordinal =
     current.tasks.reduce((max, value) => Math.max(max, Number.parseInt(value.id, 10) || 0), 0) + 1
-  db.prepare(
-    'INSERT INTO bot_group_tasks(id, group_id, ordinal, revision, record, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(task.id, input.groupId, ordinal, task.revision, JSON.stringify(task), now)
-  if (task.parentTaskId) {
-    markTaskAsRollup(db, input.groupId, task.parentTaskId, now)
-    recalculateRollupAncestors(db, input.groupId, task.parentTaskId, now)
+  db.exec('SAVEPOINT bot_task_create')
+  try {
+    db.prepare(
+      'INSERT INTO bot_group_tasks(id, group_id, ordinal, revision, record, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(task.id, input.groupId, ordinal, task.revision, JSON.stringify(task), now)
+    projectTaskCreated({ db }, task)
+    if (task.parentTaskId) {
+      markTaskAsRollup(db, input.groupId, task.parentTaskId, now)
+      recalculateRollupAncestors(db, input.groupId, task.parentTaskId, now)
+    }
+    db.exec('RELEASE bot_task_create')
+  } catch (error) {
+    db.exec('ROLLBACK TO bot_task_create')
+    db.exec('RELEASE bot_task_create')
+    throw error
   }
   return readCollaboration(runtime, input.groupId)
 }
@@ -362,9 +424,12 @@ function markTaskAsRollup(db: Db, groupId: string, taskId: string, now: number):
     revision: row.revision + 1,
     updatedAt: now
   }
-  db.prepare(
-    'UPDATE bot_group_tasks SET revision = ?, record = ?, updated_at = ? WHERE id = ? AND group_id = ? AND revision = ?'
-  ).run(next.revision, JSON.stringify(next), now, taskId, groupId, row.revision)
+  const marked = db
+    .prepare(
+      'UPDATE bot_group_tasks SET revision = ?, record = ?, updated_at = ? WHERE id = ? AND group_id = ? AND revision = ?'
+    )
+    .run(next.revision, JSON.stringify(next), now, taskId, groupId, row.revision)
+  if (Number(marked.changes) === 1) projectTaskRevision({ db } as never, task, next)
 }
 
 /** Weighted child rollup, propagated up through nested rollup parents without touching leaf progress. */
@@ -417,6 +482,7 @@ function recalculateRollupAncestors(
         )
         .run(next.revision, JSON.stringify(next), now, next.id, groupId, parent.revision)
       if (Number(result.changes) !== 1) throw new Error('父任务汇总时版本发生变化，请刷新后重试。')
+      projectTaskRevision({ db } as never, parent, next)
     }
     currentId = parent.parentTaskId
   }
@@ -490,12 +556,25 @@ export function updateTask(
   }
   if (patch.assigneeBotId === null && next.status === 'claimed') next.status = 'pending'
   if (patch.assigneeBotId && next.status === 'pending') next.status = 'claimed'
+  const reopening =
+    ['done', 'stopped', 'failed', 'canceled'].includes(existing.status) &&
+    ['pending', 'claimed', 'in_progress'].includes(next.status)
+  if (reopening) {
+    // A retry starts a fresh delivery cycle; stale completion evidence must not leak into it.
+    delete next.completedAt
+    delete next.stoppedAt
+    delete next.review
+    delete next.followUp
+    delete next.failure
+  }
   if (!rollup) {
     if (next.status === 'done') next.progress = 100
     else if (next.status === 'review') next.progress = Math.max(next.progress, 95)
     else if (
       next.status !== existing.status &&
-      (next.status === 'claimed' || next.status === 'pending')
+      (next.status === 'claimed' ||
+        next.status === 'pending' ||
+        (reopening && next.status === 'in_progress' && patch.progress === undefined))
     )
       next.progress = 0
   } else if (children.length === 0 && next.status === 'done') {
@@ -509,18 +588,27 @@ export function updateTask(
   if (next.status === 'done') next.completedAt = now
   if (next.status === 'stopped') next.stoppedAt = now
   next.progress = Math.max(0, Math.min(100, next.progress))
-  db.prepare(
-    'UPDATE bot_group_tasks SET revision = ?, record = ?, updated_at = ? WHERE id = ? AND group_id = ? AND revision = ?'
-  ).run(
-    next.revision,
-    JSON.stringify(next),
-    next.updatedAt,
-    next.id,
-    input.groupId,
-    existing.revision
-  )
-  if (existing.parentTaskId)
-    recalculateRollupAncestors(db, input.groupId, existing.parentTaskId, now)
+  db.exec('SAVEPOINT bot_task_update')
+  try {
+    db.prepare(
+      'UPDATE bot_group_tasks SET revision = ?, record = ?, updated_at = ? WHERE id = ? AND group_id = ? AND revision = ?'
+    ).run(
+      next.revision,
+      JSON.stringify(next),
+      next.updatedAt,
+      next.id,
+      input.groupId,
+      existing.revision
+    )
+    projectTaskRevision({ db }, existing, next)
+    if (existing.parentTaskId)
+      recalculateRollupAncestors(db, input.groupId, existing.parentTaskId, now)
+    db.exec('RELEASE bot_task_update')
+  } catch (error) {
+    db.exec('ROLLBACK TO bot_task_update')
+    db.exec('RELEASE bot_task_update')
+    throw error
+  }
   return readCollaboration(runtime, input.groupId)
 }
 
@@ -577,33 +665,57 @@ export function recordTaskFollowUpDecision(
   const leadBotId =
     parent?.assigneeBotId ?? (task.progressMode === 'rollup' ? task.assigneeBotId : null)
   const now = Date.now()
-  const snapshot = updateTask(runtime, {
-    groupId: input.groupId,
-    taskId: task.id,
-    expectedRevision: task.revision,
-    patch: {
-      status: 'review',
-      ...(task.progressMode === 'rollup' ? {} : { progress: 100 }),
-      review: {
-        messageId: `task-decision:${task.id}:${task.revision + 1}`,
-        operationId: `task-decision:${task.id}:${task.revision + 1}`,
-        summary: input.decision.trim(),
-        submittedAt: now
-      },
-      followUp: {
-        ...task.followUp,
-        status: 'reported',
+  const db = database(runtime)
+  db.exec('SAVEPOINT bot_task_decision')
+  try {
+    const snapshot = updateTask(runtime, {
+      groupId: input.groupId,
+      taskId: task.id,
+      expectedRevision: task.revision,
+      patch: {
+        status: 'review',
+        ...(task.progressMode === 'rollup' ? {} : { progress: 100 }),
+        review: {
+          messageId: `task-decision:${task.id}:${task.revision + 1}`,
+          operationId: `task-decision:${task.id}:${task.revision + 1}`,
+          summary: input.decision.trim(),
+          submittedAt: now
+        },
+        followUp: {
+          ...task.followUp,
+          status: 'reported',
+          decision: input.decision.trim(),
+          decidedAt: now,
+          ...(leadBotId ? { reportedToBotId: leadBotId } : {})
+        }
+      } as BotGroupTaskPatch
+    })
+    const updated = snapshot.tasks.find((candidate) => candidate.id === task.id)!
+    appendTeamEvent.call({ db } as never, {
+      groupId: input.groupId,
+      roomId: null,
+      kind: 'decision.recorded',
+      actor: { kind: 'bot', ...(input.botId ? { id: input.botId } : {}) },
+      entityKind: 'decision',
+      entityId: `follow-up:${task.id}:${updated.revision}`,
+      entityRevision: updated.revision,
+      payload: {
+        taskId: task.id,
+        taskRevision: updated.revision,
+        question: task.followUp.question,
         decision: input.decision.trim(),
-        decidedAt: now,
         ...(leadBotId ? { reportedToBotId: leadBotId } : {})
-      }
-    } as BotGroupTaskPatch
-  })
-  return {
-    snapshot,
-    task: snapshot.tasks.find((candidate) => candidate.id === task.id)!,
-    question: task.followUp.question,
-    leadBotId
+      },
+      sourceKind: 'decision',
+      sourceKey: `decision:task:${task.id}:rev:${updated.revision}:follow-up`,
+      createdAt: now
+    })
+    db.exec('RELEASE bot_task_decision')
+    return { snapshot, task: updated, question: task.followUp.question, leadBotId }
+  } catch (error) {
+    db.exec('ROLLBACK TO bot_task_decision')
+    db.exec('RELEASE bot_task_decision')
+    throw error
   }
 }
 
@@ -618,14 +730,47 @@ export function atomicClaimTask(
   const db = database(runtime)
   ensureBotGroupCollaborationTables(db)
   const now = Date.now()
-  const result = db
-    .prepare(
-      "UPDATE bot_group_tasks SET revision = revision + 1, updated_at = ?, record = json_set(record, '$.assigneeBotId', ?, '$.status', 'claimed', '$.updatedAt', ?, '$.revision', revision + 1) WHERE id = ? AND group_id = ? AND revision = ? AND json_extract(record, '$.status') = 'pending' AND json_extract(record, '$.assigneeBotId') IS NULL"
-    )
-    .run(now, botId, now, taskId, groupId, expectedRevision)
-  if (Number(result.changes) !== 1)
-    throw new Error('任务已被其他成员领取、状态已变化或版本过期，请刷新任务池。')
-  return readCollaboration(runtime, groupId)
+  const before = readCollaboration(runtime, groupId).tasks.find((task) => task.id === taskId)
+  db.exec('SAVEPOINT bot_task_claim')
+  try {
+    const result = db
+      .prepare(
+        "UPDATE bot_group_tasks SET revision = revision + 1, updated_at = ?, record = json_set(record, '$.assigneeBotId', ?, '$.status', 'claimed', '$.updatedAt', ?, '$.revision', revision + 1) WHERE id = ? AND group_id = ? AND revision = ? AND json_extract(record, '$.status') = 'pending' AND json_extract(record, '$.assigneeBotId') IS NULL"
+      )
+      .run(now, botId, now, taskId, groupId, expectedRevision)
+    if (Number(result.changes) !== 1)
+      throw new Error('任务已被其他成员领取、状态已变化或版本过期，请刷新任务池。')
+    const claimed = readCollaboration(runtime, groupId).tasks.find((task) => task.id === taskId)!
+    appendTeamEvent.call({ db } as never, {
+      groupId,
+      roomId: null,
+      kind: 'task.updated',
+      actor: { kind: 'bot', id: botId },
+      entityKind: 'task',
+      entityId: taskId,
+      entityRevision: claimed.revision,
+      payload: {
+        taskId,
+        status: 'claimed',
+        previousStatus: before?.status ?? 'pending',
+        assigneeBotId: botId,
+        progress: claimed.progress,
+        changed: {
+          status: { from: before?.status ?? 'pending', to: 'claimed' },
+          assigneeBotId: { from: null, to: botId }
+        }
+      },
+      sourceKind: 'task',
+      sourceKey: `task:${taskId}:rev:${claimed.revision}`,
+      createdAt: now
+    })
+    db.exec('RELEASE bot_task_claim')
+    return readCollaboration(runtime, groupId)
+  } catch (error) {
+    db.exec('ROLLBACK TO bot_task_claim')
+    db.exec('RELEASE bot_task_claim')
+    throw error
+  }
 }
 
 /** Owner-only hard delete with optimistic revision check. */
@@ -641,15 +786,41 @@ export function deleteTask(
   if (!existing) throw new Error('任务不存在或已经删除。')
   if (existing.revision !== input.expectedRevision)
     throw new Error('任务已被其他操作更新，请刷新后重试。')
-  const result = db
-    .prepare('DELETE FROM bot_group_tasks WHERE id = ? AND group_id = ? AND revision = ?')
-    .run(input.taskId, input.groupId, input.expectedRevision)
-  if (Number(result.changes) !== 1) throw new Error('任务已被其他操作更新，请刷新后重试。')
-  const now = Date.now()
-  if (existing.parentTaskId)
-    recalculateRollupAncestors(db, input.groupId, existing.parentTaskId, now)
-  touchCollaborationGroup(db, input.groupId, now)
-  return readCollaboration(runtime, input.groupId)
+  db.exec('SAVEPOINT bot_task_delete')
+  try {
+    const result = db
+      .prepare('DELETE FROM bot_group_tasks WHERE id = ? AND group_id = ? AND revision = ?')
+      .run(input.taskId, input.groupId, input.expectedRevision)
+    if (Number(result.changes) !== 1) throw new Error('任务已被其他操作更新，请刷新后重试。')
+    const now = Date.now()
+    appendTeamEvent.call({ db } as never, {
+      groupId: input.groupId,
+      roomId: null,
+      kind: 'task.deleted',
+      actor: { kind: 'system', name: 'task-pool' },
+      entityKind: 'task',
+      entityId: input.taskId,
+      entityRevision: input.expectedRevision,
+      payload: {
+        taskId: input.taskId,
+        title: existing.title,
+        previousStatus: existing.status,
+        deletedRevision: input.expectedRevision
+      },
+      sourceKind: 'task',
+      sourceKey: `task:${input.taskId}:deleted:rev:${input.expectedRevision}`,
+      createdAt: now
+    })
+    if (existing.parentTaskId)
+      recalculateRollupAncestors(db, input.groupId, existing.parentTaskId, now)
+    touchCollaborationGroup(db, input.groupId, now)
+    db.exec('RELEASE bot_task_delete')
+    return readCollaboration(runtime, input.groupId)
+  } catch (error) {
+    db.exec('ROLLBACK TO bot_task_delete')
+    db.exec('RELEASE bot_task_delete')
+    throw error
+  }
 }
 
 export async function stopTask(

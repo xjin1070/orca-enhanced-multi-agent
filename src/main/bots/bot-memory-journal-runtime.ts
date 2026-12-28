@@ -32,6 +32,8 @@ export function createBotMemoryJournal(deps: {
   serialize: (botId: string, step: () => Promise<void>) => Promise<void>
   fs: Pick<BotHomeFilesystem, 'readText' | 'writeText' | 'replaceText' | 'makeDirectory'>
   now: () => number
+  /** Do not fold bot-level journal items into the shared Home while isolated seats are enabled. */
+  skip?: (botId: string) => boolean
 }): { itemsChanged: (botIds: readonly string[]) => void; settled: () => Promise<void> } {
   const since = new Map<string, number>()
   /** The items closed at each bot's `since`, journaled already, so a later pass reads them no more. */
@@ -62,6 +64,7 @@ export function createBotMemoryJournal(deps: {
   }
 
   const run = (bot: Bot): void => {
+    if (deps.skip?.(bot.id) === true) return
     if (running.has(bot.id)) {
       again.add(bot.id)
       return
@@ -162,6 +165,7 @@ export function journaledItemsNotice(
   runtime: {
     bots: { list: () => readonly Bot[]; memory: Pick<BotMemoryRecord, 'after'> }
     botItems: Pick<BotItemsHost, 'store' | 'views'>
+    hasIsolatedSeats?: (botId: string) => boolean
   },
   notify: (scope: BotChangeScope) => void
 ): ((scope: BotChangeScope) => void) & { catchUp: () => void } {
@@ -182,7 +186,9 @@ export function journaledItemsNotice(
         return undefined
       }),
     fs: localBotHomeFilesystem,
-    now: Date.now
+    now: Date.now,
+    skip: (botId) =>
+      process.env.ORCA_GROUP_SEAT_HOMES === '1' && runtime.hasIsolatedSeats?.(botId) === true
   })
   const notice = (scope: BotChangeScope): void => {
     notify(scope)

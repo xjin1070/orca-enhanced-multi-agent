@@ -27,6 +27,8 @@ import {
 
 /** Null: the agent's copy is unknown, so the next turn sends the file. */
 export type BotTurnGiven = BotTurnSkills & {
+  /** Memory-record/history owner: botId for ordinary chats, seat:<uuid> for isolated group seats. */
+  memoryOwnerKey?: string
   folder: string
   soul: string | null
   memory: string | null
@@ -73,6 +75,8 @@ export type BotTurnGiven = BotTurnSkills & {
  *  it when `resumed` (so a topic edited while it was stopped is told). */
 export function launchedBotTurnGiven(launch: {
   botId: string
+  /** Omitted by legacy callers; defaults to botId so their retained records are unchanged. */
+  memoryOwnerKey?: string
   folder: string
   files: BotHomeFiles
   delivered: boolean
@@ -102,6 +106,7 @@ export function launchedBotTurnGiven(launch: {
   const memory = delivered ? launchedHomeKeys.memory : resumedKey('memory')
   return {
     botId: launch.botId,
+    memoryOwnerKey: launch.memoryOwnerKey ?? launch.botId,
     folder: launch.folder,
     soul,
     memory,

@@ -7,7 +7,6 @@ import * as permission from '../turns/codex-structured-turn-permission'
 import { projectCodexSessionOptions } from '../catalog/codex-structured-service-tier'
 import type { AgentSessionBackgroundTaskState } from '../../../../shared/agent-session/background-tasks/agent-session-background-task-wire'
 import type { StructuredAgentSessionAdapter as SessionAdapter } from '../../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
-import type { CodexJournalTranslationAdmission } from '../journal/codex-structured-journal-contracts'
 import { dispatchCodexTurn } from '../turns/codex-structured-turn-start'
 import { isCodexTurnOptionKey } from '../turns/codex-turn-option-keys'
 import { isNativeLocalLocation as supportsCodexStructuredLocation } from '../../../../shared/execution-host/execution-host'
@@ -43,6 +42,7 @@ import { codexHoldsLiveProviderProcess } from './codex-live-provider-process'
 import { prepareCodexSessionDelete } from './codex-structured-session-close'
 import * as cliFreshness from '../launch/codex-launched-cli-freshness'
 import { isCodexSessionAuthRetired } from '../launch/codex-auth-retirement'
+import { applyCodexNativeTurnFault } from '../turns/codex-native-turn-fault'
 
 export class CodexStructuredSessionAdapter implements SessionAdapter {
   private readonly sessions = new Map<string, CodexSession>()
@@ -157,10 +157,8 @@ export class CodexStructuredSessionAdapter implements SessionAdapter {
   }
 
   /** Journal first so observers never see an event ahead of its durable row. */
-  private emit(
-    session: CodexSession,
-    event: CodexStructuredSessionEvent
-  ): CodexJournalTranslationAdmission {
+  private emit(session: CodexSession, event: CodexStructuredSessionEvent) {
+    event = applyCodexNativeTurnFault(session, event)
     if (event.type === 'notification') {
       turnEnd.noteCodexTurnOpened(session, event.method, event.params)
       if (event.method === CODEX_SKILLS_CHANGED_METHOD) {

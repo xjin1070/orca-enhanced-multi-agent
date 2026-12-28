@@ -82,6 +82,10 @@ export type StructuredMailOwner = {
     messages: T[],
     mailboxHandle?: string
   ) => { messages: T[]; ended: string[]; held?: true }
+  /** Runs before native fingerprint/journal creation. Return the exact body to persist and send. */
+  prepareBody?: (
+    input: Parameters<StructuredMailboxPointerHost['send']>[0]
+  ) => AgentJournalMessageItem
   beforeSend: (input: Parameters<StructuredMailboxPointerHost['send']>[0]) => void
   /** The session takes no mail now (a paused bot's chat): it stays unread, and waiting cards stay queued. */
   mailHeld: (sessionId: string, mailboxHandle?: string) => boolean

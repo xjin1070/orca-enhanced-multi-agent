@@ -1,6 +1,9 @@
 import type { Bot } from '../../shared/bot-types'
 import type { BotGroup, BotGroupMessage } from '../../shared/bots/bot-group'
-import type { BotGroupTask } from '../../shared/bots/bot-group-collaboration'
+import type {
+  BotGroupTask,
+  BotGroupTaskReviewArtifact
+} from '../../shared/bots/bot-group-collaboration'
 import type { BotGroupRuntime } from './bot-group-runtime'
 
 const STATUS_LABEL: Record<string, string> = {
@@ -17,6 +20,13 @@ const STATUS_LABEL: Record<string, string> = {
 
 export type BotGroupTaskReportKind = 'assigned' | 'progress'
 
+/** The member's own room, so a report made by a thread seat stays in that thread. */
+function taskReportThreadId(group: BotGroup, sessionId: string): string | undefined {
+  return (group.threads ?? []).find((thread) =>
+    thread.members.some((member) => member.sessionId === sessionId)
+  )?.id
+}
+
 /** Visible room report text for a task assignment or a Bot's progress update. */
 export function formatBotGroupTaskReport(input: {
   kind: BotGroupTaskReportKind
@@ -31,7 +41,7 @@ export function formatBotGroupTaskReport(input: {
       '〔任务派发〕',
       `${actorName} 已将「${task.title}」分配给 ${assigneeName ?? '待认领成员'}。`,
       `状态：${status} · 进度：${task.progress}% · 任务 ID：${task.id}`,
-      '负责人请用 orca bot tasks 查看任务，执行中通过 orca bot task update 回写状态与进度；提交验收时使用 --status review --delivery "交付摘要、文件或链接、验证结果"，主人可一键定位你的验收内容。进度会自动在这里上报。'
+      '负责人请用 orca bot tasks 查看任务，执行中通过 orca bot task update 回写状态与进度；提交验收时先写详细 Markdown 报告，再用 --status review --delivery-file <报告.md> 并重复 --artifact <文件或目录> 附上关联交付物；完整报告会展示在群里和任务卡「验收详情」中。进度会自动在这里上报。'
     ].join('\n')
   }
   return [
@@ -54,11 +64,15 @@ export function appendBotGroupTaskReport(input: {
 }): boolean {
   const { groups, group, bot, sessionId, task, kind, assigneeName } = input
   const reportKey = `task-report:${kind}:${task.id}:${task.revision}`
-  if (groups.store.message(reportKey)) return false
+  if (groups.store.message(reportKey)) {
+    return false
+  }
   const text = formatBotGroupTaskReport({ kind, task, actorName: bot.name, assigneeName })
+  const threadId = taskReportThreadId(group, sessionId)
   groups.store.append({
     id: reportKey,
     groupId: group.id,
+    ...(threadId ? { threadId } : {}),
     author: { kind: 'bot', id: bot.id, name: bot.name },
     text,
     createdAt: Date.now(),
@@ -116,6 +130,7 @@ export function appendBotGroupTaskDecisionReport(input: {
 }): BotGroupMessage {
   const { groups, group, bot, sessionId, task, question, decision, leadName } = input
   const reportKey = `task-decision:${task.id}:${task.revision}`
+  const threadId = taskReportThreadId(group, sessionId)
   const text = formatBotGroupTaskDecisionReport({
     task,
     botName: bot.name,
@@ -126,6 +141,7 @@ export function appendBotGroupTaskDecisionReport(input: {
   const stored = groups.store.append({
     id: reportKey,
     groupId: group.id,
+    ...(threadId ? { threadId } : {}),
     author: { kind: 'bot', id: bot.id, name: bot.name },
     fromReports: true,
     text,
@@ -163,19 +179,31 @@ export function appendBotGroupTaskReviewReport(input: {
   sessionId: string
   task: BotGroupTask
   delivery: string
+  artifacts?: BotGroupTaskReviewArtifact[]
 }): BotGroupMessage {
-  const { groups, group, bot, sessionId, task, delivery } = input
+  const { groups, group, bot, sessionId, task, delivery, artifacts = [] } = input
   const reportKey = botGroupTaskReviewReportKey(task.id, task.revision)
+  const threadId = taskReportThreadId(group, sessionId)
+  const artifactLines = artifacts.map((artifact) => {
+    const label = artifact.kind === 'directory' ? '目录' : artifact.kind === 'url' ? '链接' : '文件'
+    return `- ${label}：\`${artifact.path}\``
+  })
   const text = [
     '〔提交验收〕',
     `${bot.name} 已完成「${task.title}」并提交给主人验收。`,
-    `交付内容与验证结果：${delivery}`,
+    '',
+    '**交付内容与验证结果**',
+    '',
+    delivery,
+    ...(artifactLines.length > 0 ? ['', '**关联文件与链接**', '', ...artifactLines] : []),
+    '',
     `任务 ID：${task.id} · revision ${task.revision} · 进度 ${task.progress}%`,
-    '主人可在任务池点击「定位验收内容」回到这条回复；确认后可验收通过，或选择追加询问继续与负责人讨论。'
+    '主人可在任务池展开「验收详情」查看完整报告与关联文件，或点击「定位验收内容」回到这条回复。'
   ].join('\n')
   const stored = groups.store.append({
     id: reportKey,
     groupId: group.id,
+    ...(threadId ? { threadId } : {}),
     author: { kind: 'bot', id: bot.id, name: bot.name },
     text,
     createdAt: Date.now(),

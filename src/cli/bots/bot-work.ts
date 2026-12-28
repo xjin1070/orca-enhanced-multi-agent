@@ -1,9 +1,12 @@
+import { readFileSync, statSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { formatBotWorkList, type BotWorkListResult } from '../../shared/bots/bot-work-list'
 import { parseExecutionHostId } from '../../shared/execution-host/execution-host'
 import type { CommandHandler } from '../dispatch/dispatch'
 import {
   getOptionalNonNegativeIntegerFlag,
   getOptionalStringFlag,
+  getPresentNonBlankRepeatedStringFlag,
   getPresentStringFlag
 } from '../arguments/flags'
 import type { RuntimeClient } from '../runtime/client'
@@ -205,21 +208,55 @@ export const BOT_WORK_HANDLERS: Record<string, CommandHandler> = {
       () => `Claimed ${task?.title ?? taskId} (${task?.status ?? 'claimed'})`
     )
   },
-  'bot task update': async ({ client, json, flags }) => {
+  'bot task update': async ({ client, json, flags, cwd }) => {
     const taskId = getPresentStringFlag(flags, 'task')
     const revision = getOptionalStringFlag(flags, 'revision')
     const status = getOptionalStringFlag(flags, 'status')
     const progress = getOptionalNonNegativeIntegerFlag(flags, 'progress')
-    const delivery = getOptionalStringFlag(flags, 'delivery')?.trim()
+    const failureMessage = getOptionalStringFlag(flags, 'error')?.trim()
+    const failureSolution = getOptionalStringFlag(flags, 'solution')?.trim()
+    const inlineDelivery = getOptionalStringFlag(flags, 'delivery')?.trim()
+    const deliveryFile = getOptionalStringFlag(flags, 'delivery-file')?.trim()
+    if (inlineDelivery && deliveryFile)
+      throw new Error('Pass either --delivery or --delivery-file, not both.')
+    let delivery = inlineDelivery
+    if (deliveryFile) {
+      const reportPath = resolve(cwd, deliveryFile)
+      try {
+        delivery = readFileSync(reportPath, 'utf8').trim()
+      } catch {
+        throw new Error(`Could not read delivery report: ${reportPath}`)
+      }
+      if (!delivery) throw new Error(`Delivery report is empty: ${reportPath}`)
+    }
+    const artifacts = getPresentNonBlankRepeatedStringFlag(flags, 'artifact').map((raw) => {
+      if (/^https?:\/\//i.test(raw)) return { path: raw, kind: 'url' as const }
+      const absolute = resolve(cwd, raw)
+      try {
+        const stat = statSync(absolute)
+        return {
+          path: absolute,
+          kind: stat.isDirectory() ? ('directory' as const) : ('file' as const)
+        }
+      } catch {
+        return { path: absolute, kind: 'missing' as const }
+      }
+    })
     if (!revision) throw new Error('Pass --revision from `orca bot tasks`.')
-    if (!status && progress === undefined && !delivery)
+    if (!status && progress === undefined && !delivery && artifacts.length === 0)
       throw new Error(
-        'Pass --status in_progress|blocked|review, --progress 0..100 and/or --delivery.'
+        'Pass --status in_progress|blocked|review, --progress 0..100 and/or --delivery / --delivery-file / --artifact.'
       )
     if (delivery && status && status !== 'review')
       throw new Error('--delivery is only for submitting status review.')
-    if (status && !['in_progress', 'blocked', 'review'].includes(status))
-      throw new Error('Bot task status accepts in_progress, blocked or review.')
+    if (status && !['in_progress', 'blocked', 'review', 'failed'].includes(status))
+      throw new Error('Bot task status accepts in_progress, blocked, review or failed.')
+    if (status === 'failed' && (!failureMessage || !failureSolution))
+      throw new Error(
+        'Reporting failed needs both --error <what went wrong> and --solution <how to recover>.'
+      )
+    if ((failureMessage || failureSolution) && status !== 'failed')
+      throw new Error('--error and --solution are only for reporting status failed.')
     const result = await callBots<{
       snapshot: { tasks: { id: string; title: string; status: string }[] }
     }>(client, 'bots.tasks.update', {
@@ -227,7 +264,10 @@ export const BOT_WORK_HANDLERS: Record<string, CommandHandler> = {
       taskId,
       expectedRevision: Number(revision),
       patch: { ...(status ? { status } : {}), ...(progress !== undefined ? { progress } : {}) },
-      ...(delivery ? { delivery } : {})
+      ...(delivery ? { delivery } : {}),
+      ...(failureMessage ? { error: failureMessage } : {}),
+      ...(failureSolution ? { solution: failureSolution } : {}),
+      ...(artifacts.length > 0 ? { artifacts } : {})
     })
     const task = result.result.snapshot.tasks.find((value) => value.id === taskId)
     printResult(

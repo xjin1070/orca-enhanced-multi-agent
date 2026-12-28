@@ -52,7 +52,7 @@ export function createBotSessionInstructionsResolver(
     bot:
       | (Pick<Bot, 'id' | 'name' | 'agent' | 'folderWorkspaceId'> &
           Partial<Pick<Bot, 'skillProjects'>> &
-          BotRulesOwner)
+          BotRulesOwner & { memoryOwnerKey?: string })
       | null,
     record: Omit<BotSessionLaunch, 'instructionsEachStart' | 'imessageBotId'>,
     launchDirectory: string,
@@ -84,7 +84,7 @@ export async function botSessionInstructions(
   context: Pick<BotTurnContext, 'launched' | 'linkedSkillsLaunched'>,
   bots: readonly (BotRulesOwner &
     Pick<Bot, 'id' | 'agent' | 'folderWorkspaceId'> &
-    Partial<Pick<Bot, 'skillProjects'>>)[],
+    Partial<Pick<Bot, 'skillProjects'>> & { memoryOwnerKey?: string })[],
   record: BotSessionLaunch,
   launchDirectory: string,
   /** How to use its linked projects' skills; a resumed agent gets it on its next turn. */
@@ -122,7 +122,8 @@ export async function botSessionInstructions(
           rebuilt: record.instructionsEachStart
         },
         record.providerHandleChain.length > 0,
-        record.botContextKeys
+        record.botContextKeys,
+        bot.memoryOwnerKey
       )
     }
   )

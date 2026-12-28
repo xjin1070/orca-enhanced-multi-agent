@@ -82,7 +82,16 @@ export async function settleWithdrawnGroupTurns(
   await retryBotGroupWrite(groups, () => {
     for (const operationId of operationIds) {
       const found = groupOperationTurn(groups, sessionId, operationId)
-      if (found && found.turn.error === undefined) {
+      if (!found) continue
+      // Only this member's exact withdrawn operation is abandoned; its cursor stays unread and
+      // the next operation re-covers the range. The room-turn error below remains retryable alone.
+      groups.db.abandonTeamMemberBatches({
+        groupId: found.message.groupId,
+        memberIds: [sessionId],
+        operationIds: [operationId],
+        now: Date.now()
+      })
+      if (found.turn.error === undefined) {
         recordTurnError(
           groups,
           found.message.id,

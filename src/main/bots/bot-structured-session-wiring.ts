@@ -95,6 +95,10 @@ export function botStructuredSessionWiring(
     scrubToolSecrets?: (bot: Bot, agent?: BotAgent) => Promise<void>
     /** Connected iMessage bot id on this host, if paired. */
     imessageBotId?: () => string | null
+    /** Resolves a persisted group seat to a synthetic Bot view whose home is the private seat home. */
+    seatActorOf?: (
+      record: Pick<AgentSessionRecord, 'location' | 'sessionId'>
+    ) => { bot: Bot; memoryOwnerKey: string } | null
   }
 ): Required<
   Pick<
@@ -120,8 +124,12 @@ export function botStructuredSessionWiring(
 > {
   const lookup = createBotLookupIndex(() => deps.store().getBots?.() ?? [])
   const botById = (botId: string) => lookup.byId(botId)
-  const botOfRecord = (r: Pick<AgentSessionRecord, 'location'>) =>
-    lookup.byHome(r.location.workspaceId)
+  const botOfRecord = (r: Pick<AgentSessionRecord, 'location'> & { sessionId?: string }) => {
+    const seat = r.sessionId
+      ? deps.seatActorOf?.({ location: r.location, sessionId: r.sessionId })
+      : null
+    return seat?.bot ?? lookup.byHome(r.location.workspaceId)
+  }
   const readOnlySession = (id: string): 'look-around' | 'reply-only' | null =>
     deps.lookAround.botOfLook(id) !== null
       ? 'look-around'
@@ -212,7 +220,10 @@ export function botStructuredSessionWiring(
   const baseInstructions = createBotSessionInstructionsResolver(turnContext, deps.imessageBotId)
   return {
     resolveSessionInstructions: async (record, launchDirectory, linkedSkills, eachStart) => {
-      const bot = ownSkills.noteSession(record)
+      const seat = deps.seatActorOf?.({ location: record.location, sessionId: record.sessionId })
+      // Legacy own-skills sync is keyed by the shared Bot Home. A private seat must not read or write that
+      // namespace; it keeps its private home and gets no shared skill sync until a seat-owned sync exists.
+      const bot = seat?.bot ?? ownSkills.noteSession(record)
       const base = await baseInstructions(bot, record, launchDirectory, linkedSkills, eachStart)
       return appendBotBoundProjectInstructions(base, bot, deps.store())
     },

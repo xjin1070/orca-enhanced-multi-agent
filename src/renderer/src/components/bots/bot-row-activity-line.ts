@@ -15,6 +15,7 @@ import {
 import type { BotGroup } from '../../../../shared/bots/bot-group'
 import { botGroupRowLine } from '../../../../shared/bots/bot-sidebar-entries'
 import { markdownPlainText } from '../../../../shared/markdown/markdown-plain-text'
+import { botGroupOwnerVisibleText } from '../../../../shared/bots/bot-group-owner-display'
 
 export type { BotRowLine, BotRowPlace } from '../../../../shared/bots/bot-row-line'
 export type BotRowLineInput = SharedBotRowLineInput<DashboardAgentRow>
@@ -48,11 +49,12 @@ export function selectBotGroupRowLine(
   ownerName: string
 ): { text: string; at: number | null } {
   const { latest } = group
-  return botGroupRowLine(
-    latest ? { latest: { ...latest, text: messagePreview(latest.text) } } : group,
-    members,
-    ownerName
-  )
+  if (!latest) return botGroupRowLine(group, members, ownerName)
+  const visible = latest.authorName === null ? botGroupOwnerVisibleText(latest.text) : latest.text
+  const preview = messagePreview(visible) || visible
+  // Old owner previews were clipped inside injected wrappers, before the typed request; show a short neutral label.
+  const text = preview.trim() || '已发送任务'
+  return botGroupRowLine({ latest: { ...latest, text } }, members, ownerName)
 }
 
 function messagePreview(text: string): string {

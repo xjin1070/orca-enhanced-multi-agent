@@ -201,11 +201,22 @@ export const BOT_WORK_METHODS = [
         throw new InvalidArgumentError(
           'Bots submit completed work as review; only the owner can accept it.'
         )
-      const delivery = params.delivery?.trim()
-      const becomesReview = (params.patch.status ?? task.status) === 'review'
-      if (delivery && !becomesReview)
+      const failureMessage = params.error?.trim()
+      const failureSolution = params.solution?.trim()
+      if (params.patch.status === 'failed' && (!failureMessage || !failureSolution))
         throw new InvalidArgumentError(
-          'Pass delivery with status review, so the owner has acceptance content to locate.'
+          'Report failed with both error (what went wrong) and solution (how to recover).'
+        )
+      if ((failureMessage || failureSolution) && params.patch.status !== 'failed')
+        throw new InvalidArgumentError(
+          'error and solution are only accepted together with status failed.'
+        )
+      const delivery = params.delivery?.trim()
+      const artifacts = params.artifacts ?? []
+      const becomesReview = (params.patch.status ?? task.status) === 'review'
+      if ((delivery || artifacts.length > 0) && !becomesReview)
+        throw new InvalidArgumentError(
+          'Pass delivery and artifacts with status review, so the owner has acceptance content to inspect.'
         )
       const nextRevision = task.revision + 1
       const reviewKey = becomesReview
@@ -215,12 +226,22 @@ export const BOT_WORK_METHODS = [
         : undefined
       const patch: Parameters<typeof updateTask>[1]['patch'] = {
         ...params.patch,
+        ...(failureMessage && failureSolution
+          ? {
+              failure: {
+                message: failureMessage,
+                solution: failureSolution,
+                reportedAt: Date.now()
+              }
+            }
+          : {}),
         ...(reviewKey
           ? {
               review: {
                 messageId: reviewKey,
                 operationId: reviewKey,
                 summary: delivery ?? '',
+                ...(artifacts.length > 0 ? { artifacts } : {}),
                 submittedAt: Date.now()
               }
             }
@@ -241,7 +262,8 @@ export const BOT_WORK_METHODS = [
             bot,
             sessionId: room.member.sessionId,
             task: updated,
-            delivery
+            delivery,
+            artifacts
           })
         } else {
           appendBotGroupTaskReport({

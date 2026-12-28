@@ -1,6 +1,7 @@
 import { BotGroupStart } from './BotGroupChatStart'
 import { botTarget, callBotRpc } from '@/lib/bot-hosts'
 import { botGroupReplyDraft } from '../../../../shared/bots/bot-group-mentions'
+import { botGroupOwnerVisibleText } from '../../../../shared/bots/bot-group-owner-display'
 import { BotGroupTranscriptOwner, useBotGroupFileContexts } from './BotGroupTranscriptOwner'
 import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
@@ -37,11 +38,11 @@ import { useNativeChatSurface } from '../native-chat/use-native-chat-surface'
 import { BotGroupChatHeader } from './BotGroupChatHeader'
 import { BotGroupOnboardingTour } from './BotGroupOnboardingTour'
 import { BotGroupWorkflowActionBar } from './BotGroupWorkflowActionBar'
-import { useBotGroupWorkflow } from './bot-group-workflow'
-import { BotGroupLeadSummaryDock } from './BotGroupLeadSummaryDock'
+import { useBotGroupWorkflow, workflowActiveLeadBotIds } from './bot-group-workflow'
+import { BotGroupLeadSummaryDock, collectBotGroupLeadSummaries } from './BotGroupLeadSummaryDock'
+import { BotGroupQueuedSummary } from './BotGroupQueuedSummary'
 import { BotGroupConversationWidthHandles } from './BotGroupConversationWidthHandles'
 import { useBotGroupConversationWidth } from './bot-group-conversation-width'
-import { latestBotGroupLeadSummary } from './bot-group-lead-summary'
 import { groupBotFilePool } from './bot-group-file-pool'
 import {
   acknowledgeBotGroupLeadCompletion,
@@ -201,17 +202,22 @@ export function BotGroupChat({
     return taskListRef.current?.scrollToTurn(operationId) ?? false
   }, [])
   const workflow = useBotGroupWorkflow(group?.id)
+  // Lead mode returns every selected lead; strict mode only ever returns its first executor.
+  const activeLeadIds = useMemo(
+    () => (workflow ? workflowActiveLeadBotIds(workflow.config) : []),
+    [workflow]
+  )
   const agentsActive =
     group?.members.some((member) => {
       const session = sessions.get(member.sessionId)
       return session?.isWorking === true
     }) ?? false
-  const leadSummary = useMemo(
+  const leadSummaries = useMemo(
     () =>
       workflow?.config.mode === 'lead' && !agentsActive
-        ? latestBotGroupLeadSummary(messages, workflow.config.leadBotId)
-        : undefined,
-    [agentsActive, messages, workflow?.config.leadBotId, workflow?.config.mode]
+        ? collectBotGroupLeadSummaries(messages, activeLeadIds)
+        : [],
+    [activeLeadIds, agentsActive, messages, workflow?.config.mode]
   )
   const leadCompletion = useBotGroupLeadCompletion(group?.id)
   const leadRoundActiveRef = useRef(false)
@@ -227,18 +233,22 @@ export function BotGroupChat({
       clearBotGroupLeadCompletion(group.id)
       return
     }
-    if (!leadSummary) {
+    if (leadSummaries.length === 0) {
       clearBotGroupLeadCompletion(group.id)
       return
     }
     if (leadRoundActiveRef.current) {
       leadRoundActiveRef.current = false
-      publishBotGroupLeadCompletion(group.id, {
-        operationId: leadSummary.operationId,
-        botName: leadSummary.botName
-      })
+      const primarySummary = leadSummaries[0]
+      if (primarySummary) {
+        // The completion store still tracks one operationId; the dock glows when any displayed summary matches.
+        publishBotGroupLeadCompletion(group.id, {
+          operationId: primarySummary.operationId,
+          botName: primarySummary.botName
+        })
+      }
     }
-  }, [agentsActive, group, leadSummary, workflow?.config.mode])
+  }, [agentsActive, group, leadSummaries, workflow?.config.mode])
   const groupFiles = useMemo(() => groupBotFilePool(messages, sessions), [messages, sessions])
   const referenceGroupFile = useCallback((path: string): boolean => {
     const ok = composerRef.current?.insertFileReferences?.([path]) ?? false
@@ -251,7 +261,10 @@ export function BotGroupChat({
   }, [])
   const locateLeadSummary = useCallback(
     (operationId: string): void => {
-      if (outputFilterBotId !== null && outputFilterBotId !== workflow?.config.leadBotId) {
+      const targetBotId =
+        leadSummaries.find((summary) => summary.operationId === operationId)?.botId ??
+        activeLeadIds[0]
+      if (outputFilterBotId !== null && outputFilterBotId !== targetBotId) {
         setOutputFilterBotId(null)
         requestAnimationFrame(() => {
           requestAnimationFrame(() => taskListRef.current?.scrollToTurn(operationId))
@@ -260,7 +273,7 @@ export function BotGroupChat({
       }
       taskListRef.current?.scrollToTurn(operationId)
     },
-    [outputFilterBotId, workflow?.config.leadBotId]
+    [activeLeadIds, leadSummaries, outputFilterBotId]
   )
   const locateTaskTurn = useCallback(
     (operationId: string): boolean => {
@@ -281,19 +294,26 @@ export function BotGroupChat({
       new Map(
         messages.flatMap((message): [string, NativeChatMessage][] =>
           message.author.kind === 'owner'
-            ? [
-                [
-                  message.id,
-                  {
-                    id: message.id,
-                    role: 'user',
-                    blocks: botGroupOwnerMessageBlocks(message),
-                    timestamp: message.createdAt,
-                    source: 'transcript',
-                    ...(message.automationRun ? { automationRun: message.automationRun } : {})
-                  }
+            ? (() => {
+                const delivery = message.followUpDelivery ?? message.followUps
+                return [
+                  [
+                    message.id,
+                    {
+                      id: message.id,
+                      role: 'user',
+                      blocks: botGroupOwnerMessageBlocks({
+                        text: botGroupOwnerVisibleText(message.text),
+                        images: message.images
+                      }),
+                      timestamp: message.createdAt,
+                      source: 'transcript',
+                      ...(delivery ? { followUpDelivery: delivery } : {}),
+                      ...(message.automationRun ? { automationRun: message.automationRun } : {})
+                    }
+                  ]
                 ]
-              ]
+              })()
             : []
         )
       ),
@@ -363,6 +383,14 @@ export function BotGroupChat({
     [group, threadId]
   )
   const stopAll = useCallback(() => stop(), [stop])
+  const editQueuedOwnerMessage = useCallback(
+    (message: BotGroupMessage): void => {
+      // The queue entry was withdrawn; put the owner's own words (not injected prompts) back for editing.
+      writeNativeChatDraftCache(roomScope, botGroupOwnerVisibleText(message.text))
+      composerRef.current?.focus()
+    },
+    [roomScope]
+  )
   const reply = useCallback(
     (botId: string) => {
       if (!group) {
@@ -408,6 +436,11 @@ export function BotGroupChat({
       group,
       bots: localBots,
       chosen,
+      targetBotId:
+        (workflow?.config.mode === 'strict' ||
+        (workflow?.config.mode === 'lead' && activeLeadIds.length === 1)
+          ? activeLeadIds[0]
+          : recipientId) ?? undefined,
       onSent,
       onError: setError,
       onSubmitted: jumpToLatest
@@ -528,6 +561,7 @@ export function BotGroupChat({
                       unaskedOwnerIds={unaskedOwnerIds}
                       navigationRef={taskListRef}
                       onReferenceFile={referenceGroupFile}
+                      onEditQueuedOwnerMessage={editQueuedOwnerMessage}
                     />
                   )}
                   {data && pendingRow ? (
@@ -553,14 +587,16 @@ export function BotGroupChat({
           </NativeChatMentionNamesContext.Provider>
         </NativeChatDockTranscript>
         <NativeChatDock active={isVisible}>
-          {group && leadSummary ? (
+          {group && leadSummaries.length > 0 ? (
             <NativeChatLinkProviders
               links={{ onLinkClick: roomLinks.onLinkClick, openFile: surface.openFile }}
             >
               <BotGroupLeadSummaryDock
-                summary={leadSummary}
+                summaries={leadSummaries}
                 onLocate={locateLeadSummary}
-                completed={leadCompletion?.operationId === leadSummary.operationId}
+                completed={leadSummaries.some(
+                  (summary) => summary.operationId === leadCompletion?.operationId
+                )}
                 onAcknowledge={() => acknowledgeBotGroupLeadCompletion(group.id)}
               />
             </NativeChatLinkProviders>
@@ -584,6 +620,7 @@ export function BotGroupChat({
               navigation={<BotGroupTaskNavigator anchors={taskAnchors} onNavigate={navigateTask} />}
             />
           ) : null}
+          <BotGroupQueuedSummary messages={messages} sessions={sessions} />
           <GroupPromptTemplatesContext.Provider value={groupPromptTemplates}>
             <GroupComposer
               ref={composerRef}

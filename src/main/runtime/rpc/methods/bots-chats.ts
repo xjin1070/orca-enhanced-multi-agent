@@ -1,4 +1,5 @@
 import { SHARE_BY_BOT } from '../../../../shared/bots/bot-share-rpc-methods'
+import { isBotGroupMemberSession } from '../../../../shared/bots/bot-group'
 // `bots.chats`: a bot's chats that mail can reach, newest first, so a bot can pick one by title and
 // last ask and send it `--chat <id>`.
 import type { Bot } from '../../../../shared/bot-types'
@@ -71,16 +72,17 @@ const BOT_CHATS_METHOD = defineMethod({
     const asking = botShareScopeOf(context)
       ? undefined
       : (caller ?? (params.botId ? params.callerSessionId : undefined))
-    return {
-      bot: bot.name,
-      chats: await readBotChats(
-        runtime,
-        bot,
-        asking ?? null,
-        params.all ?? false,
-        params.excludeWorkers ? 'chats' : 'sessions'
-      )
-    }
+    const chats = await readBotChats(
+      runtime,
+      bot,
+      asking ?? null,
+      params.all ?? false,
+      params.excludeWorkers ? 'chats' : 'sessions'
+    )
+    // A bot group seat knows its room; other chats of the same bot belong to different conversations.
+    if (isBotGroupMemberSession(asking))
+      return { bot: bot.name, chats: chats.filter((chat) => chat.self) }
+    return { bot: bot.name, chats }
   }
 })
 

@@ -10,7 +10,17 @@ import {
   BotGroupRenameThread,
   BotGroupReorder
 } from '../../../../shared/bots/bot-group'
-import { BotGroupMemberPause } from '../../../../shared/bots/bot-group-command-schemas'
+import {
+  BotGroupMemberPause,
+  BotGroupMailDrill,
+  BotGroupSeatMigrationExecute,
+  BotGroupTeamContextOriginals,
+  BotGroupSeatMigrationPlanRequest
+} from '../../../../shared/bots/bot-group-command-schemas'
+import {
+  migrateBotGroupSeatsInRuntime,
+  planRuntimeBotGroupSeatMigration
+} from '../../../bots/bot-group-seat-migration-runtime'
 import { discoverStoredBotGroups } from '../../../bots/bot-group-runtime-registry'
 import { setBotGroupMemberPaused } from '../../../bots/bot-group-member-pause'
 import { loadBotSubsystems } from '../../construction/bot-subsystems-slot'
@@ -442,6 +452,68 @@ export const BOT_GROUP_METHODS = [
         params
       )
       return { snapshot }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.migration.plan',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupSeatMigrationPlanRequest,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      if (context.caller?.kind !== 'desktop') {
+        throw new Error('Seat migration planning is only available from the owner desktop.')
+      }
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      const plan = await planRuntimeBotGroupSeatMigration(groups, {
+        groupId: params.groupId,
+        memoryPolicy: params.memoryPolicy,
+        backupPath: params.backupPath
+      })
+      return { plan }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.migration.execute',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupSeatMigrationExecute,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      if (context.caller?.kind !== 'desktop') {
+        throw new Error('Seat migration execution is only available from the owner desktop.')
+      }
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      return { group: await migrateBotGroupSeatsInRuntime(groups, params.plan) }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.mailDrill',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupMailDrill,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      if (context.caller?.kind !== 'desktop') throw new Error('mail drill is desktop only')
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      const { deliverTeamMailDrill } = await import('../../../bots/bot-group-mail-drill')
+      return { drill: await deliverTeamMailDrill(groups, params) }
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.teamContext.originals',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotGroupTeamContextOriginals,
+    handler: async (params, context) => {
+      assertBotGroupOwner(context)
+      context.runtime.bots.assertEnabled()
+      const groups = await botGroups(context.runtime)
+      const page = groups.db.readTeamContextOriginalsPage(params)
+      return { page }
     }
   }),
   defineMethod({

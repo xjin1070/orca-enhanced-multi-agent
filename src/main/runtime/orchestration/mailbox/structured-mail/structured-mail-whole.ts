@@ -12,6 +12,24 @@ type Member = Notice['messages'][number]
 type Card = { mail: Notice | null; members: Map<string, Member | null> }
 const cards = new WeakMap<object, Card>()
 
+const TEAM_CONTEXT_PREFIX = '<team_context coverage='
+const TEAM_CONTEXT_SUFFIX = '</team_context>'
+
+/** A group mailbox body may lead with the frozen team-context block prepareGroupMailBody prepends. */
+function isTeamContextBlock(block: unknown): block is { type: 'text'; text: string } {
+  if (typeof block !== 'object' || block === null) {
+    return false
+  }
+  if (!('type' in block) || block.type !== 'text' || !('text' in block)) {
+    return false
+  }
+  return (
+    typeof block.text === 'string' &&
+    block.text.startsWith(TEAM_CONTEXT_PREFIX) &&
+    block.text.trimEnd().endsWith(TEAM_CONTEXT_SUFFIX)
+  )
+}
+
 /** A card's source and its members by id, parsed once per admitted body however many of its rows
  *  ask: every row of a card is settled against the same observed body. Null when an id repeats. */
 function admittedCard(body: Extract<JournalMailObservation['body'], object>): Card {
@@ -45,20 +63,23 @@ export function structuredMailWasDeliveredWhole(
   }
   const { mail, members } = admittedCard(body)
   // Item mail's stored images follow its one text block, exactly as the mail source appends them.
+  // A group mailbox body may prepend one frozen team-context block; mail content ranges stay relative
+  // to the mail text block after it.
   const images = botItemMailImageBlocks(message)
+  if (!mail || mail.mailbox !== attempt.mailbox_handle || !Array.isArray(body.blocks)) {
+    return false
+  }
+  const mailBlockIndex = isTeamContextBlock(body.blocks[0]) ? 1 : 0
   if (
-    !mail ||
-    mail.mailbox !== attempt.mailbox_handle ||
-    !Array.isArray(body.blocks) ||
-    body.blocks.length !== 1 + images.length ||
+    body.blocks.length !== mailBlockIndex + 1 + images.length ||
     images.some((image, index) => {
-      const sent = body.blocks[index + 1]
+      const sent = body.blocks[mailBlockIndex + 1 + index]
       return sent?.type !== 'image-ref' || sent.path !== image.path
     })
   ) {
     return false
   }
-  const block = body.blocks[0]
+  const block = body.blocks[mailBlockIndex]
   if (block?.type !== 'text' || typeof block.text !== 'string') {
     return false
   }

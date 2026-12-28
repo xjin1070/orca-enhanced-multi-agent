@@ -25,6 +25,10 @@ import { useBotGroupMessageRange } from './use-bot-group-message-range'
 import { BotGroupTurn } from './BotGroupTurn'
 import { BotGroupRemoteAsk } from './BotGroupRemoteAsk'
 import { BotGroupUnaskedLine } from './BotGroupUnaskedLine'
+import {
+  BotGroupQueuedOwnerActions,
+  isWithdrawnQueuedOwnerMessage
+} from './BotGroupQueuedOwnerActions'
 import { flashBotGroupTurn } from './bot-group-turn-highlight'
 
 const BOT_GROUP_WINDOW_OVERSCAN = 6
@@ -66,7 +70,8 @@ export function BotGroupMessageList({
   scrollMessageToTop,
   unaskedOwnerIds,
   navigationRef,
-  onReferenceFile
+  onReferenceFile,
+  onEditQueuedOwnerMessage
 }: {
   messages: readonly TimelineMessage[]
   hostId: BotGroup['hostId']
@@ -95,6 +100,8 @@ export function BotGroupMessageList({
   unaskedOwnerIds: ReadonlySet<string>
   navigationRef?: React.RefObject<BotGroupMessageListHandle | null>
   onReferenceFile?: (path: string) => boolean
+  /** Put a withdrawn queued owner post back into the group composer for editing. */
+  onEditQueuedOwnerMessage?: (message: BotGroupMessage) => void
 }): React.JSX.Element {
   const virtualizerScrollOffset = useRef<(() => number | null | undefined) | null>(null)
   const { scrollMargin, sizerRef } = useNativeChatScrollMargin({
@@ -298,6 +305,9 @@ export function BotGroupMessageList({
     <div ref={sizerRef} data-bot-group-window className="relative w-full">
       {virtualItems.map((item, position) => {
         const message = messages[item.index]
+        if (message && isWithdrawnQueuedOwnerMessage(message)) {
+          return null
+        }
         if (!message) {
           return null
         }
@@ -314,13 +324,20 @@ export function BotGroupMessageList({
                 }
               >
                 {message.detached ? null : ownerRows.has(message.id) ? (
-                  <MessageRow
-                    message={ownerRows.get(message.id)!}
-                    expandSignal={false}
-                    structuredAttachments
-                    runtimeContext={roomContext?.runtimeContext ?? null}
-                    onScrollMessageToTop={scrollMessageToTop}
-                  />
+                  <div className="flex w-full flex-col items-end">
+                    <MessageRow
+                      message={ownerRows.get(message.id)!}
+                      expandSignal={false}
+                      structuredAttachments
+                      runtimeContext={roomContext?.runtimeContext ?? null}
+                      onScrollMessageToTop={scrollMessageToTop}
+                    />
+                    <BotGroupQueuedOwnerActions
+                      message={message}
+                      sessions={sessions}
+                      onEdit={onEditQueuedOwnerMessage}
+                    />
+                  </div>
                 ) : message.fromItems && message.turns.length === 1 ? null : (
                   <BotGroupPeerRequestLine message={message} />
                 )}
@@ -332,6 +349,7 @@ export function BotGroupMessageList({
                     threadId={threadId}
                     turn={turn}
                     line={message.fromItems && message.turns.length === 1 ? message : undefined}
+                    postedAt={message.createdAt}
                     detached={message.detached}
                     tabId={tabId}
                     isVisible={isVisible}

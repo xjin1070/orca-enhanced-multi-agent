@@ -142,6 +142,20 @@ describe('persistent group collaboration', () => {
     })
     expect(done.tasks[0]).toMatchObject({ status: 'done', progress: 100, revision: 6 })
     expect(done.totalProgress).toBe(100)
+    const retry = updateTask(runtime, {
+      groupId,
+      taskId: task.id,
+      expectedRevision: 6,
+      patch: { status: 'claimed' }
+    })
+    expect(retry.tasks[0]).toMatchObject({
+      status: 'claimed',
+      assigneeBotId: 'ds',
+      progress: 0,
+      revision: 7
+    })
+    expect(retry.tasks[0]?.completedAt).toBeUndefined()
+    expect(retry.totalProgress).toBe(0)
     db.close()
   })
 })

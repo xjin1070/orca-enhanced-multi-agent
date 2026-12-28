@@ -23,6 +23,8 @@ import {
   rootOf
 } from './bot-group-mail-root'
 import { botGroupPeerInstruction } from './bot-group-post-label'
+import { backfillTeamMessageEvents } from '../runtime/orchestration/db/bot-groups/team-events-backfill'
+import { observeLegacyTeamContextSeat, prepareTeamContextBatch } from './bot-group-turn-reservation'
 
 export { recordGroupWorker } from './bot-group-worker-binding'
 export { wokenTurnOperation } from './bot-group-turn-operation'
@@ -147,6 +149,50 @@ export function narrowGroupMailBatch<
 
 /** Records a peer request's or owned worker's mail as the receiving member's turn, refusing mail
  *  that no active group request accounts for. */
+/** Attach the same frozen unread range as ordinary sends, before native fingerprinting/journaling. */
+export function prepareGroupMailBody(
+  groups: BotGroupRuntime,
+  input: Parameters<StructuredMailboxPointerHost['send']>[0]
+): Parameters<StructuredMailboxPointerHost['send']>[0]['body'] {
+  if (!isBotGroupMemberSession(input.sessionId)) {
+    return input.body
+  }
+  const found = groups.store.memberOf(input.sessionId)
+  const db = groups.runtime.getExistingOrchestrationDbForReceipts?.()
+  if (!found || !db) {
+    return input.body
+  }
+  const { group, member, threadId } = found
+  const roomId = threadId ?? ''
+  const now = Date.now()
+  if (process.env.ORCA_TEAM_CONTEXT_V1 !== '1') {
+    // V0 mail still uses legacy context; remember that any V1 cursor was interrupted by V0.
+    observeLegacyTeamContextSeat(db, group.id, member.sessionId, member.botId, roomId)
+    return input.body
+  }
+  // A native retry may present the already prepared body again; never stack duplicate blocks.
+  const marker = '<team_context coverage='
+  if (input.body.blocks.some((block) => block.type === 'text' && block.text.startsWith(marker))) {
+    return input.body
+  }
+  // Backfill legacy rows first, then baseline them before this seat's V1 window opens.
+  const backfilled = backfillTeamMessageEvents(db, { groupId: group.id })
+  const prepared = prepareTeamContextBatch(db, {
+    operationId: input.operationId,
+    groupId: group.id,
+    memberId: member.sessionId,
+    botId: member.botId,
+    roomId,
+    now,
+    legacyBackfill: backfilled.created > 0,
+    roomMembers: group.members.map((entry) => ({ memberId: entry.sessionId, botId: entry.botId }))
+  })
+  return {
+    ...input.body,
+    blocks: [{ type: 'text', text: prepared.contextText }, ...input.body.blocks]
+  }
+}
+
 export function reserveGroupMailTurn(
   groups: BotGroupRuntime,
   input: Parameters<StructuredMailboxPointerHost['send']>[0]

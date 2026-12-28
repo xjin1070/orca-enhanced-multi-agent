@@ -136,6 +136,8 @@ export function endBotTurnMemory(
   if (!entry) {
     return null
   }
+  // Same owner key used when this turn launched; legacy records omit it and keep using botId.
+  const memoryOwnerKey = entry.memoryOwnerKey ?? entry.botId
   const compactionGen = compactionGeneration(sessionId)
   const { memoryAtStart, topicsAtStart, receiptAtStart } = entry
   const endEpoch = entry.turnEpoch + 1
@@ -148,7 +150,7 @@ export function endBotTurnMemory(
   })
   return record
     .after(
-      entry.botId,
+      memoryOwnerKey,
       async (recorded) => {
         const since = given.get(sessionId)?.scannedThrough ?? entry.scannedThrough
         const journal = await readItems(since)
@@ -191,6 +193,7 @@ export function endBotTurnMemory(
         await writeBotTurnMemoryReceipt(
           {
             botId: entry.botId,
+            memoryOwnerKey,
             sessionId,
             turnId,
             items,
@@ -273,13 +276,13 @@ export function endBotTurnMemory(
           // The file at the turn's start was what the agent had.
           memoryAtStart === now.memory &&
           // This chat's own record changes (its Forget, its turn ends) are not another writer's.
-          !record.changedBesides(entry.botId, sessionId, now.memoryRecord)
+          !record.changedBesides(memoryOwnerKey, sessionId, now.memoryRecord)
         // Advance memoryRecord past an unnamed commit when this chat already holds the same file.
         const caughtUp =
           !ownMemory &&
           isEmptyBotMemoryChange(tagged.kept) &&
           now.memory === memory &&
-          !record.changedBesides(entry.botId, sessionId, now.memoryRecord)
+          !record.changedBesides(memoryOwnerKey, sessionId, now.memoryRecord)
         const ownSoul =
           uncompacted && soulEdit !== null && now.soul !== null ? fingerprint(soulText) : null
         const settledAt =
@@ -294,7 +297,7 @@ export function endBotTurnMemory(
             ? {
                 memory,
                 memoryText: botMemoryKnown(now.memoryText, tagged.text),
-                memoryRecord: record.version(entry.botId)
+                memoryRecord: record.version(memoryOwnerKey)
               }
             : {})
         })
@@ -305,14 +308,14 @@ export function endBotTurnMemory(
           })
         }
         if (change) {
-          record.noted(entry.botId, { kind: 'chat', sessionId: writer, source: by }, change)
+          record.noted(memoryOwnerKey, { kind: 'chat', sessionId: writer, source: by }, change)
         }
         if (!isEmptyBotMemoryChange(tagged.kept)) {
           const keptBy =
             windowEdited && ((await alone()) || (hasChange && writer === sessionId))
               ? sessionId
               : ''
-          record.noted(entry.botId, { kind: 'kept', sessionId: keptBy }, tagged.kept)
+          record.noted(memoryOwnerKey, { kind: 'kept', sessionId: keptBy }, tagged.kept)
         }
         // When drop-protection rewrote the file, commit as unnamed so the writer hears about it too.
         const onCommitted = caughtUp

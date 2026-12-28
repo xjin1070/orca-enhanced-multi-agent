@@ -82,11 +82,21 @@ export function ownerAdjustedOwed(
   }
   const rows = messageIds.flatMap((messageId) => db.getMessageById(messageId) ?? [])
   if (!rows.length) {
-    return owed
+    return 'unavailable'
   }
   const narrowed = narrow(sessionId, rows, mailboxHandle)
   if (narrowed.held) {
     return 'unavailable'
   }
-  return narrowed.ended.length === rows.length ? 'stale' : owed
+  // A card is owed only as a whole. Endings retire only when every requested message is ended;
+  // unknown roots, mixed rows and missing messages stay held instead of being handed over.
+  const carried = new Set(narrowed.messages.map((message) => message.id))
+  const ended = new Set(narrowed.ended)
+  if (messageIds.every((messageId) => carried.has(messageId))) {
+    return owed
+  }
+  if (messageIds.every((messageId) => ended.has(messageId))) {
+    return 'stale'
+  }
+  return 'unavailable'
 }

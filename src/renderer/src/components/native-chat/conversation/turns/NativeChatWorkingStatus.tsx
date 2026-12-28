@@ -11,6 +11,7 @@ import {
 import type { AgentTurnOutcome } from '../../../../../../shared/agent-status/lifecycle/agent-turn-outcome'
 import { useNativeChatElapsedSeconds } from './use-native-chat-elapsed-seconds'
 import { NativeChatTimelineRightSlot } from '../../messages/events/native-chat-timeline-row'
+import { formatChatReplyTime } from './chat-reply-time'
 
 // Literal keys with literal fallbacks: a dynamic key registers no catalog reference.
 function turnStatusLabel(
@@ -51,6 +52,7 @@ export function NativeChatWorkingStatus({
   startedAt,
   workedSeconds,
   verdict,
+  replyAt = null,
   expanded = false,
   onToggleExpanded,
   actions,
@@ -61,6 +63,8 @@ export function NativeChatWorkingStatus({
   startedAt: number | null
   workedSeconds?: number | null
   verdict?: AgentTurnOutcome
+  /** When a settled reply was produced or a synthesized notice was posted; shown as local wall-clock time. */
+  replyAt?: number | null
   expanded?: boolean
   onToggleExpanded?: () => void
   /** Controls at the line's end. */
@@ -80,6 +84,17 @@ export function NativeChatWorkingStatus({
     t
   )
   const label = pendingLabel ?? turnStatusLabel(key, duration, t)
+  const replyTime = replyAt === null ? null : formatChatReplyTime(replyAt)
+  const time = replyTime ? (
+    <time
+      dateTime={replyTime.dateTime}
+      title={replyTime.title}
+      data-chat-reply-time={replyAt ?? undefined}
+      className="shrink-0 text-[11px] font-normal text-chat-foreground-faint/80"
+    >
+      {replyTime.label}
+    </time>
+  ) : null
   const detailsLabel = t(
     'components.native-chat.status.toggleDetails',
     NATIVE_CHAT_TURN_STATUS_COPY.toggleDetails
@@ -122,6 +137,7 @@ export function NativeChatWorkingStatus({
       </span>
       <span className="flex min-w-0 items-center gap-1 text-balance @max-[18em]/turn:col-span-full @max-[18em]/turn:text-xs">
         {label}
+        {time}
         {caret}
       </span>
     </>
@@ -129,6 +145,7 @@ export function NativeChatWorkingStatus({
     <>
       {identity}
       <span>{label}</span>
+      {time}
       {caret}
     </>
   )

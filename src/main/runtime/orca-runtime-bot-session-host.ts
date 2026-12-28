@@ -3,12 +3,15 @@ import type { SessionEnvLaunch } from './agent-session/launch/structured-session
 import type { RestoredMailRedrive } from './orchestration/mailbox/notifications/restored-mail-redrive'
 import { restoredMailNeedsRunningAgent } from './orchestration/mailbox/structured-pointer/restored-mail-admission'
 import { botGroupSessionMembershipCurrent } from '../bots/bot-group-session-access'
+import { actorForSeat, resolveBotSessionActor } from '../bots/bot-session-actor'
+import { forgetPendingBotSeat, pendingBotSeatOf } from '../bots/bot-seat-registry'
 import type { BotAgent } from '../../shared/bot-types'
 import { createChatOrcaSessionIdResolver } from './orchestration/addressing/session-lineage/canonical-orca-session-id'
 import type { OrcaRuntimeService } from './orca-runtime'
 import { sessionRepliesInSlack } from '../external-conversations/external-conversation-links'
 import { createBotLookupIndex } from '../../shared/bots/bot-lookup-index'
 import { physicalWorkspaceOf } from '../../shared/workspace/identity/person-workspace-key'
+import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
 import { botLinkedSkillsFolder } from '../bots/bot-skill-projects'
 import { mergeBotEffectiveSkillRepoIds } from '../bots/bot-project-runtime-env'
 import type { botStructuredSessionWiring, WiredBot } from '../bots/bot-structured-session-wiring'
@@ -97,6 +100,36 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
         this.botSessions.turnReplied(sessionId, turnId, placed),
       recentChats: (botId, sessionId) => this.botSessions.recentChats(botId, sessionId),
       unansweredQuestionNote: (...args) => this.botSessions.unansweredQuestionNote(...args),
+      // Dormant for legacy groups (no seatHome). Once a group has persisted seats, every lookup consumer
+      // through botOfRecord sees that seat's private home, never the shared Bot Home.
+      seatActorOf: (record) => {
+        const bots = this.wiredBots()
+        const db = this.getExistingOrchestrationDbForReceipts()
+        const actor = db
+          ? resolveBotSessionActor({
+              bots,
+              groups: db.listBotGroups(),
+              workspaceId: record.location.workspaceId,
+              sessionId: record.sessionId,
+              legacyByHome: (workspaceId) => this.wiredBotLookup.byHome(workspaceId) ?? undefined
+            })
+          : null
+        if (actor?.seatId) {
+          forgetPendingBotSeat(record.sessionId)
+          return { bot: actor.bot, memoryOwnerKey: actor.memoryOwnerKey }
+        }
+        // First start: member record is not durable until startMembers returns. Resolve the pre-registered seat.
+        const seat = pendingBotSeatOf(record.sessionId)
+        if (
+          !seat ||
+          folderWorkspaceKey(seat.seatHome.folderWorkspaceId) !== record.location.workspaceId
+        )
+          return null
+        const original = bots.find((bot) => bot.id === seat.botId)
+        if (!original) return null
+        const pendingActor = actorForSeat(original, seat.seatHome, null)
+        return { bot: pendingActor.bot, memoryOwnerKey: pendingActor.memoryOwnerKey }
+      },
       botChats: (bot, sessionId) => this.botSessions.chatsOf(bot, sessionId),
       pairedBotRosters: this.pairedBotRosters.read,
       clientName: (installationId) => listeningClients(this, installationId)[0]?.name ?? null,

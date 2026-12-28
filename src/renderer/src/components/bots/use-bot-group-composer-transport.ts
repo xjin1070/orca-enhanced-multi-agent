@@ -32,6 +32,7 @@ import {
   botGroupWorkflowTaskDraft,
   recordBotGroupWorkflowDispatch,
   useBotGroupWorkflow,
+  workflowActiveLeadBotIds,
   workflowOutgoingText,
   workflowTaskPoolNotice
 } from './bot-group-workflow'
@@ -55,11 +56,13 @@ export function useBotGroupComposerTransport(props: {
   /** The room's members on its host, whom a quoted reply addresses. */
   bots: readonly Bot[]
   chosen: BotGroupSession | undefined
+  /** Member that receives a lead/strict room message; used for interrupt-before-send. */
+  targetBotId?: string
   onSent: (message: BotGroupMessage) => void
   onError: (error: string | null) => void
   onSubmitted?: () => void
 }) {
-  const { roomId, threadId, group, bots, chosen, onSent, onError, onSubmitted } = props
+  const { roomId, threadId, group, bots, chosen, targetBotId, onSent, onError, onSubmitted } = props
   const t = useTranslate()
   const workflow = useBotGroupWorkflow(group?.id)
   const followUps = useAppStoreKey('settings', (settings) =>
@@ -117,11 +120,16 @@ export function useBotGroupComposerTransport(props: {
     sendThreadId: string | undefined,
     messageId: string,
     text: string,
-    images: readonly string[]
+    images: readonly string[],
+    followUpOverride?: 'steer' | 'queue'
   ): Promise<BotGroupMessage | null> => {
     try {
       const names = Object.fromEntries(bots.map((bot) => [bot.id, bot.name]))
-      const config = workflow?.config ?? { mode: 'discuss' as const, leadBotId: null }
+      const config = workflow?.config ?? {
+        mode: 'discuss' as const,
+        leadBotIds: [],
+        leadBotId: null
+      }
       let outgoingText = workflowOutgoingText(config, names, text)
       // Announcements are persistent per-group context. Deliver the full text only once to each
       // member that has not acknowledged the current version, then record that receipt in the backend.
@@ -152,7 +160,8 @@ export function useBotGroupComposerTransport(props: {
           const allIds = sendGroup.members.map((member) => member.botId)
           let candidates: string[] = []
           if (config.mode === 'lead' || config.mode === 'strict') {
-            if (config.leadBotId) candidates = [config.leadBotId]
+            // Every selected lead receives the room announcement/context; strict only targets the first executor.
+            candidates = workflowActiveLeadBotIds(config)
           } else if (config.mode === 'claim' || config.mode === 'arena') {
             candidates = allIds
           } else {
@@ -239,8 +248,41 @@ export function useBotGroupComposerTransport(props: {
         }>(sendGroup, 'bots.groups.tasks.create', { groupId: sendGroup.id, ...taskDraft })
         poolTask = created.task ?? created.snapshot.tasks.at(-1) ?? null
         if (!poolTask) throw new Error('任务已创建，但后端没有返回任务编号。')
-        const leadName = config.leadBotId ? names[config.leadBotId] : undefined
-        outgoingText = workflowTaskPoolNotice(poolTask, config, leadName) + '\n' + outgoingText
+        const primaryLeadId = workflowActiveLeadBotIds(config)[0]
+        const leadName = primaryLeadId ? names[primaryLeadId] : undefined
+        outgoingText =
+          workflowTaskPoolNotice(poolTask, config, leadName, names) + '\n' + outgoingText
+      }
+      const deliveryMode = followUpOverride ?? followUps ?? 'steer'
+      const interruptsSteer =
+        deliveryMode === 'steer' &&
+        chosen?.isWorking === true &&
+        chosen.queuedMessages.steerInterrupts === true &&
+        Boolean(targetBotId)
+      const followUpDelivery =
+        chosen?.isWorking === true
+          ? deliveryMode === 'queue'
+            ? ('queue' as const)
+            : interruptsSteer
+              ? ('interrupt' as const)
+              : ('steer' as const)
+          : undefined
+      if (interruptsSteer) {
+        // This provider cannot inject into its running turn: its Steer action is Interrupt & send.
+        const stopped = await callBotRpc<{
+          results: { ok: boolean; refusal?: { message: string } }[]
+        }>(sendGroup, 'bots.groups.stop', {
+          groupId: sendGroup.id,
+          botId: targetBotId,
+          threadId: sendThreadId
+        })
+        if (stopped.results.length === 0 || stopped.results.some((result) => !result.ok)) {
+          onError(
+            stopped.results.find((result) => !result.ok)?.refusal?.message ??
+              t('bots.groups.stopCouldNotBeConfirmed', 'Stop could not be confirmed.')
+          )
+          return null
+        }
       }
       const { message } = await callBotRpc<{ message: BotGroupMessage }>(
         sendGroup,
@@ -250,7 +292,8 @@ export function useBotGroupComposerTransport(props: {
           threadId: sendThreadId,
           revision: sendGroup.revision,
           messageId,
-          followUps,
+          followUps: deliveryMode,
+          ...(followUpDelivery ? { followUpDelivery } : {}),
           text: outgoingText,
           ...(images.length > 0 ? { images } : {})
         }
@@ -279,14 +322,18 @@ export function useBotGroupComposerTransport(props: {
   }
 
   /** Posts to the room and shows any refusal itself; the composer's send also mutes its follow-up error. */
-  const post = async (text: string, images: string[] = []): Promise<BotGroupMessage | null> => {
+  const post = async (
+    text: string,
+    images: string[] = [],
+    followUpOverride?: 'steer' | 'queue'
+  ): Promise<BotGroupMessage | null> => {
     if (!group || activeRef.current !== null) {
       return null
     }
     const messageId = createBrowserUuid()
     activeRef.current = { id: messageId, decide: null }
     setPendingPost({ id: messageId, text, images })
-    const message = await postToGroup(group, threadId, messageId, text, images)
+    const message = await postToGroup(group, threadId, messageId, text, images, followUpOverride)
     clearPending(messageId)
     return message
   }
@@ -353,6 +400,8 @@ export function useBotGroupComposerTransport(props: {
     optionsSurface: chosen?.optionSurface ?? NO_OPTIONS,
     optionSnapshot: chosen?.optionSnapshot ?? [],
     contextUsage: chosen?.contextUsage,
+    sendFollowUp: { action: followUps ?? 'steer', offersChoice: true },
+    steerInterrupts: chosen?.queuedMessages.steerInterrupts === true,
     sendOut,
     ...(sendBlockedReason !== null ? { sendBlockedReason } : {}),
     send: async (text, attachments, request) => {
@@ -367,9 +416,15 @@ export function useBotGroupComposerTransport(props: {
       }
       suppressNextSyntheticErrorRef.current = false
       const images = attachments.map(({ path }) => path)
+      const baseFollowUp = followUps ?? 'steer'
+      const deliveryMode = request?.alternate
+        ? baseFollowUp === 'queue'
+          ? 'steer'
+          : 'queue'
+        : baseFollowUp
       const prepareAttachments = request?.prepareAttachments
       if (!prepareAttachments) {
-        const ok = (await post(text, images)) !== null
+        const ok = (await post(text, images, deliveryMode)) !== null
         suppressNextSyntheticErrorRef.current = !ok
         return ok
       }
@@ -418,7 +473,8 @@ export function useBotGroupComposerTransport(props: {
             sendThreadId,
             messageId,
             outcome.text,
-            outcome.paths
+            outcome.paths,
+            deliveryMode
           )
           if (!message) {
             return abortPending(messageId)

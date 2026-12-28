@@ -6,6 +6,7 @@ import type { RuntimeClient } from '../runtime/client'
 import { getOptionalPositiveIntegerValueFlag } from '../orchestration/numeric-flags'
 import { readRetryRequestFlag } from '../orchestration/recovery/retry-request-flag'
 import { normalizeAgentReference } from '../tab-reference/copied-tab-reference'
+import { callerChat } from '../automations/automation-caller-chat'
 import {
   AGENT_WAIT_DEFAULT_MS,
   AGENT_WAIT_MAX_MS,
@@ -21,7 +22,8 @@ export const AGENT_SEND_WAIT_HANDLERS: Record<string, CommandHandler> = {
     const params = {
       id: normalizeAgentReference(getRequiredStringFlag(flags, 'id')),
       text: getRequiredStringFlag(flags, 'text'),
-      ...(flags.get('now') === true ? { now: true } : {})
+      ...(flags.get('now') === true ? { now: true } : {}),
+      ...callerChat()
     }
     const response = await client
       .call<AgentSendResult>(
@@ -53,7 +55,7 @@ export const AGENT_SEND_WAIT_HANDLERS: Record<string, CommandHandler> = {
     const response = await client
       .call<AgentWaitResult>(
         'agent.wait',
-        { requestId: getRequiredStringFlag(flags, 'request-id'), timeoutMs },
+        { requestId: getRequiredStringFlag(flags, 'request-id'), timeoutMs, ...callerChat() },
         { timeoutMs: timeoutMs + AGENT_WAIT_CLIENT_GRACE_MS }
       )
       .catch((error: unknown) => {

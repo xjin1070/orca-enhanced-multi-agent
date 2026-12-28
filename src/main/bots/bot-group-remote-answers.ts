@@ -1,5 +1,7 @@
 import { ZodError } from 'zod'
-import type { BotGroupMessage } from '../../shared/bots/bot-group'
+import type { BotGroupMessage, BotGroupRemoteAsk } from '../../shared/bots/bot-group'
+import { remoteMemberKey } from '../../shared/bots/bot-group-mentions'
+import type { TeamEventInput } from '../../shared/bots/team-context-types'
 import type { MessageRow } from '../runtime/orchestration/db/orchestration-records'
 import { botGroupRoomMailAddress } from '../../shared/bots/bot-group-room-mail'
 import type { BotGroupRuntime } from './bot-group-runtime'
@@ -64,6 +66,52 @@ export function presentPageAnswers(messages: readonly BotGroupMessage[]): BotGro
 }
 
 /**
+ * A remote member's mailed answer is a completed reply on its post. It is attributed to the
+ * remote seat (never a local bot id) so every local seat in the post's room can receive it.
+ * The full mail body and stable mail id are kept; the shorter copy on the post is only for display.
+ */
+export function remoteAnswerEventInput(input: {
+  message: Pick<BotGroupMessage, 'id' | 'groupId' | 'threadId' | 'author'>
+  ask: BotGroupRemoteAsk
+  answerBody: string
+  sourceMailId: string
+  createdAt: number
+}): TeamEventInput {
+  const { message, ask } = input
+  const saved = ask.reply?.kind === 'answer' ? ask.reply : null
+  return {
+    groupId: message.groupId,
+    roomId: message.threadId ?? '',
+    kind: 'message.reply_completed',
+    actor: {
+      kind: 'remote',
+      id: remoteMemberKey(ask),
+      name: `${ask.name} (${ask.computer})`
+    },
+    entityKind: 'message',
+    entityId: message.id,
+    entityRevision: 2,
+    payload: {
+      messageId: message.id,
+      requestId: ask.requestId,
+      environmentId: ask.environmentId,
+      botId: ask.botId,
+      botName: ask.name,
+      computer: ask.computer,
+      requester: message.author,
+      replyKind: 'answer',
+      reply: input.answerBody,
+      ...(saved?.truncated ? { postReplyTruncated: true } : {}),
+      ...(saved ? { postReplyChars: saved.text.length } : {}),
+      sourceMailId: input.sourceMailId
+    },
+    sourceKind: 'remote-answer',
+    sourceKey: `remote-answer:${message.id}:${ask.requestId}`,
+    createdAt: input.createdAt
+  }
+}
+
+/**
  * Copies answers that came back by mail onto their posts. Only mail the relay brought home on this
  * room's own conversation with that computer counts; the other computer threads its answer and its
  * "won't answer" notice on the question's id, and the answer carries the bot's answer marker. An
@@ -114,6 +162,7 @@ export function collectRemoteAnswers(
       }
       const address = botGroupRoomMailAddress(current.groupId)
       let changed = false
+      const completedAnswers: TeamEventInput[] = []
       const remoteAsks = current.remoteAsks.map((ask) => {
         if (ask.reply?.kind === 'answer') {
           return ask
@@ -126,7 +175,7 @@ export function collectRemoteAnswers(
         }
         if (answer) {
           changed = true
-          return {
+          const answered: BotGroupRemoteAsk = {
             ...ask,
             state: 'sent' as const,
             reply: {
@@ -135,6 +184,17 @@ export function collectRemoteAnswers(
               ...(answer.body.length > SAVED_ANSWER_MAX ? { truncated: true as const } : {})
             }
           }
+          const mailTime = Date.parse(answer.created_at)
+          completedAnswers.push(
+            remoteAnswerEventInput({
+              message: current,
+              ask: answered,
+              answerBody: answer.body,
+              sourceMailId: answer.id,
+              createdAt: Number.isFinite(mailTime) && mailTime > 0 ? mailTime : current.createdAt
+            })
+          )
+          return answered
         }
         if (rows.length > 0 && !ask.reply) {
           changed = true
@@ -145,6 +205,10 @@ export function collectRemoteAnswers(
       if (changed) {
         const next = { ...current, remoteAsks }
         groups.store.update(next)
+        // Same savepoint as the post update: an event failure leaves both the post and its mail unread.
+        for (const event of completedAnswers) {
+          db.appendTeamEvent(event)
+        }
         updated.set(candidate.id, next)
       }
     }

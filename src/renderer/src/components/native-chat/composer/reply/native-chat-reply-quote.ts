@@ -5,8 +5,8 @@ import type { NativeChatReplyTarget } from './native-chat-reply-target'
 import { fencedLines } from '../../../../../../shared/native-chat/input/composer/native-chat-markdown-lines'
 import type { NativeChatSendClassification } from '../../../../../../shared/native-chat/input/commands/native-chat-slash-commands'
 
-/** Quote length: enough to identify the message without resending it. */
-export const NATIVE_CHAT_REPLY_EXCERPT_MAX = 500
+/** Quotes stay complete enough to read long replies in the hover preview, while remaining bounded context. */
+export const NATIVE_CHAT_REPLY_EXCERPT_MAX = 4000
 
 const AGENT_HEAD = /^> Replying to the earlier message from (.+):$/
 const OWN_HEAD = '> Replying to my earlier message:'

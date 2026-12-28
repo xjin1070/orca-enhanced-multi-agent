@@ -262,6 +262,15 @@ export abstract class OrcaRuntimeWithBots extends OrcaRuntimeWithRepositoryComma
   /** Which worker each bot conversation's code work went to. */
   readonly botWork = runtimeBotWork(this.botWorkRuntime, this.botsDb)
 
+  readonly hasIsolatedGroupSeats = (botId: string): boolean => {
+    const groups = this.getExistingOrchestrationDbForReceipts()?.listBotGroups() ?? []
+    return groups.some((group) =>
+      [...group.members, ...(group.threads ?? []).flatMap((thread) => thread.members)].some(
+        (member) => member.botId === botId && member.seatHome !== undefined
+      )
+    )
+  }
+
   private readonly botJournal = journaledItemsNotice(this, (scope) =>
     this.botChangeNotices.changed(scope)
   )

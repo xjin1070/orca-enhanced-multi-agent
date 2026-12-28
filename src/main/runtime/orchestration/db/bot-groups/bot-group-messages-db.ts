@@ -4,6 +4,8 @@ import type { BotGroupMessage, BotGroupTurn } from '../../../../../shared/bots/b
 import * as roomMail from '../../../../../shared/bots/bot-group-room-mail'
 import type { OrchestrationDb, OrchestrationDbConnection } from '../orchestration-db'
 import type { MessageRow } from '../orchestration-records'
+import { appendTeamEvent } from './team-events-db'
+import type { TeamEventActor } from '../../../../../shared/bots/team-context-types'
 import { MESSAGE_COLUMN_LIST } from '../row-column-lists'
 
 const MessageRecordSchema = lazyZodSchema(() => BotGroupMessageSchema.omit({ sequence: true }))
@@ -117,6 +119,12 @@ export function getBotGroupOperationMessage(
   return row ? getBotGroupMessage.call(this, String(row.message_id)) : null
 }
 
+function messageEventActor(author: BotGroupMessage['author']): TeamEventActor {
+  return author.kind === 'bot'
+    ? { kind: 'bot', id: author.id, name: author.name }
+    : { kind: 'owner' }
+}
+
 export function appendBotGroupMessage(
   this: OrchestrationDbConnection,
   message: Omit<BotGroupMessage, 'sequence'>,
@@ -133,6 +141,29 @@ export function appendBotGroupMessage(
         )
         .run(requestId, message.id)
     }
+    // Shadow public event, committed atomically with the message. Existing agents still read only old paths.
+    appendTeamEvent.call(this, {
+      groupId: message.groupId,
+      roomId: message.threadId ?? '',
+      kind: 'message.posted',
+      actor: messageEventActor(message.author),
+      ...(message.turns[0] ? { operationId: message.turns[0].operationId } : {}),
+      entityKind: 'message',
+      entityId: message.id,
+      entityRevision: 1,
+      payload: {
+        messageId: message.id,
+        author: message.author,
+        text: message.text,
+        ...(message.images?.length ? { images: message.images } : {}),
+        ...(message.threadId ? { threadId: message.threadId } : {}),
+        ...(message.rootRequestId ? { rootRequestId: message.rootRequestId } : {}),
+        ...(message.rootSequence !== undefined ? { rootSequence: message.rootSequence } : {})
+      },
+      sourceKind: 'message',
+      sourceKey: `message:${message.id}:posted`,
+      createdAt: message.createdAt
+    })
     for (const { operationId } of message.turns) {
       linkOperation(this, operationId, message.id)
       const context = contexts.get(operationId)
@@ -157,9 +188,53 @@ export function updateBotGroupMessage(
   { sequence: _sequence, ...message }: BotGroupMessage
 ): void {
   const turns = message.turns.map(({ workerDispatchIds: _workers, ...turn }) => turn)
-  this.db
-    .prepare('UPDATE bot_group_messages SET record = ? WHERE id = ? AND group_id = ?')
-    .run(JSON.stringify({ ...message, turns }), message.id, message.groupId)
+  const previousRow = this.db
+    .prepare('SELECT record FROM bot_group_messages WHERE id = ? AND group_id = ?')
+    .get(message.id, message.groupId) as { record?: string } | undefined
+  let previous: BotGroupMessage | null = null
+  try {
+    previous = previousRow?.record ? (JSON.parse(previousRow.record) as BotGroupMessage) : null
+  } catch {
+    previous = null
+  }
+  this.db.exec('SAVEPOINT bot_group_message_update')
+  try {
+    this.db
+      .prepare('UPDATE bot_group_messages SET record = ? WHERE id = ? AND group_id = ?')
+      .run(JSON.stringify({ ...message, turns }), message.id, message.groupId)
+    for (const turn of turns) {
+      const before = previous?.turns.find((item) => item.operationId === turn.operationId)
+      // Completion is a one-way transition. Later projections of the same turn must not rewrite its event.
+      if (turn.reply === undefined || before?.reply !== undefined) continue
+      appendTeamEvent.call(this, {
+        groupId: message.groupId,
+        roomId: message.threadId ?? '',
+        kind: 'message.reply_completed',
+        actor: { kind: 'bot', id: turn.botId, name: turn.botName },
+        operationId: turn.operationId,
+        entityKind: 'message',
+        entityId: message.id,
+        entityRevision: 2,
+        payload: {
+          messageId: message.id,
+          operationId: turn.operationId,
+          botId: turn.botId,
+          botName: turn.botName,
+          reply: turn.reply,
+          ...(turn.outcome !== undefined ? { outcome: turn.outcome } : {}),
+          ...(turn.durationMs !== undefined ? { durationMs: turn.durationMs } : {})
+        },
+        sourceKind: 'turn',
+        sourceKey: `turn:${turn.operationId}:completed`,
+        createdAt: message.createdAt
+      })
+    }
+    this.db.exec('RELEASE bot_group_message_update')
+  } catch (error) {
+    this.db.exec('ROLLBACK TO bot_group_message_update')
+    this.db.exec('RELEASE bot_group_message_update')
+    throw error
+  }
 }
 
 export function retargetBotGroupMessage(

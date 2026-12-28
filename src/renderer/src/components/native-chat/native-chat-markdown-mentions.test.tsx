@@ -32,7 +32,8 @@ function renderSentMessage(
   sending: boolean,
   text: string,
   names: readonly string[] = MENTION_NAMES,
-  everyone = true
+  everyone = true,
+  followUpDelivery?: NativeChatMessage['followUpDelivery']
 ) {
   const message: NativeChatMessage = {
     id: sending ? 'user-sent' : 'user-history',
@@ -40,6 +41,7 @@ function renderSentMessage(
     blocks: [{ type: 'text', text }],
     timestamp: 1_800_000_000_000,
     source: 'transcript',
+    ...(followUpDelivery ? { followUpDelivery } : {}),
     ...(sending ? { sending: true } : {})
   }
   const content = deriveNativeChatRowContent(message.blocks)
@@ -179,5 +181,19 @@ it('preserves member, ambiguous, literal Everyone namesake, and enabled/disabled
       expect(namesake.container.querySelectorAll('[data-orca-mention="true"]').length).toBe(0)
       namesake.unmount()
     }
+  }
+})
+
+it('labels each sent user message with its actual follow-up delivery mode', () => {
+  const modes = [
+    ['queue', '排队发送'],
+    ['steer', '插话发送'],
+    ['interrupt', '中断并发送']
+  ] as const
+  for (const [mode, label] of modes) {
+    const view = renderSentMessage(false, '测试', undefined, true, mode)
+    const badge = view.container.querySelector(`[data-native-chat-followup-delivery="${mode}"]`)
+    expect(badge?.textContent).toContain(label)
+    view.unmount()
   }
 })

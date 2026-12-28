@@ -62,6 +62,7 @@ import { humanizeBotFileSizeMessages } from './bot-readable-file-sizes'
 import { readBotGroupCompactions } from './bot-group-compaction'
 import { extractBotOutputFiles, resolveBotOutputFilesWithToolPaths } from './bot-output-files'
 import { BotGroupOutputFiles } from './BotGroupOutputFiles'
+import { botGroupTaskNoticeLabel } from './bot-group-task-notice'
 const noItems: never[] = []
 
 type BotGroupTurnProps = {
@@ -71,6 +72,8 @@ type BotGroupTurnProps = {
   threadId?: string
   turn: Turn
   line?: BotGroupMessage
+  /** Creation time of the bot reply message that holds this turn. */
+  postedAt?: number
   detached?: true
   files: ReturnType<typeof useBotGroupFileContexts> extends Map<string, infer Context>
     ? Context | null
@@ -111,6 +114,7 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
   threadId,
   turn,
   line,
+  postedAt,
   detached,
   journalItems,
   openerKeepsTurn,
@@ -183,6 +187,20 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
     (submission?.dispatchState === 'rejected' ? submission.reason : null)
   const savedStatus = !settledLifecycle && !rejection ? botGroupSavedTurnStatus(turn) : null
   const savedEnded = savedStatus !== null && 'ended' in savedStatus
+  // These rows are durable task notices, not model turns: they have no reasoning or tool journal.
+  const noticeLabel = botGroupTaskNoticeLabel(turn.operationId)
+  const lifecycleCompletedAt =
+    settledLifecycle?.completedAt ??
+    (settledLifecycle?.durationMs !== undefined && settledLifecycle.startedAt !== undefined
+      ? settledLifecycle.startedAt + settledLifecycle.durationMs
+      : undefined)
+  const replySettled =
+    noticeLabel !== null ||
+    savedEnded ||
+    settledLifecycle !== null ||
+    finished ||
+    rejection !== null
+  const replyAt = replySettled ? (lifecycleCompletedAt ?? postedAt ?? null) : null
   const status = useMemo<NativeChatTurnStatus>(
     () =>
       settledLifecycle
@@ -394,13 +412,22 @@ const BotGroupTurnContent = memo(function BotGroupTurnContent({
           <NativeChatWorkingStatus
             bot={{ name: turn.botName, src, outfit, fallback: botFallback(bot), showName: true }}
             {...status}
-            pendingLabel={pendingLabel}
+            replyAt={replyAt}
+            pendingLabel={noticeLabel ?? pendingLabel}
             workedSeconds={
-              membershipEnded || waiting || rejection || savedEnded ? 0 : status.workedSeconds
+              noticeLabel !== null
+                ? null
+                : membershipEnded || waiting || rejection || savedEnded
+                  ? 0
+                  : status.workedSeconds
             }
-            expanded={expanded}
+            expanded={noticeLabel !== null ? false : expanded}
             onToggleExpanded={
-              lifecycle || savedStatus || (turn.revoked && groupId) ? toggleExpanded : undefined
+              noticeLabel !== null
+                ? undefined
+                : lifecycle || savedStatus || (turn.revoked && groupId)
+                  ? toggleExpanded
+                  : undefined
             }
             actions={
               <>

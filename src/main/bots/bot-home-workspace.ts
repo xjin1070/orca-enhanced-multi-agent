@@ -89,3 +89,23 @@ export async function removeBotGroupHome(
     console.warn('[bot-groups] could not remove group home folder', err)
   )
 }
+
+/** Removes a freshly allocated private seat home. Only the owned group-seat-* namespace is eligible. */
+export async function removeBotGroupSeatHome(
+  runtime: {
+    deleteFolderWorkspace: (id: string, options?: { allowBotHome?: boolean }) => Promise<unknown>
+    botHomeDeps?: Pick<BotControllerDependencies, 'botsRoot' | 'filesystem'>
+  },
+  home: { folder: string; folderWorkspaceId: string }
+): Promise<void> {
+  await runtime.deleteFolderWorkspace(home.folderWorkspaceId, { allowBotHome: true })
+  if (!home.folder.startsWith('group-seat-')) return
+  const root = runtime.botHomeDeps?.botsRoot() ?? botsRootFolder()
+  const target = resolveBotGroupHomeFolder(root, home.folder)
+  if (!target) return
+  await (runtime.botHomeDeps?.filesystem ?? localBotHomeFilesystem)
+    .removeTree(target)
+    .catch((error: unknown) => {
+      if (errnoCodeOrUnknown(error) !== 'ENOENT') throw error
+    })
+}

@@ -44,6 +44,12 @@ describe('reply quotes', () => {
     expect(nativeChatReplyExcerpt(source)).toBe(excerpt)
   })
 
+  it('keeps up to 4000 characters of a long reply for the scrollable preview with a visible truncation marker', () => {
+    const excerpt = nativeChatReplyExcerpt('长'.repeat(4100))
+    expect(Array.from(excerpt)).toHaveLength(4000)
+    expect(excerpt.endsWith('…')).toBe(true)
+  })
+
   it('reads quoted code back unchanged, with its indentation and leading ">" lines', () => {
     const excerpt = nativeChatReplyExcerpt('```diff\n    > old\n\n> new\n>\n>> nested\n```')
     expect(excerpt).toBe('    > old\n\n> new\n>\n>> nested')

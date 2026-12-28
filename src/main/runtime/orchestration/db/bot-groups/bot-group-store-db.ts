@@ -8,6 +8,7 @@ import type { BotGroup, BotGroupLatest } from '../../../../../shared/bots/bot-gr
 import { withoutClearedRoster } from '../../../../bots/bot-group-store-tables'
 import type { OrchestrationDbConnection } from '../orchestration-db'
 import * as botGroupMessageDbMethods from './bot-group-messages-db'
+import { teamEventDbMethods } from './team-events-db'
 import { botGroupOwnsFolder, parseRecord, readRecords } from './bot-group-records-db'
 import { botGroupMailDbMethods } from './bot-group-peer-mail-db'
 import {
@@ -241,6 +242,22 @@ export function deleteBotGroup(this: OrchestrationDbConnection, groupId: string)
     ]) {
       this.db.prepare(statement).run(groupId)
     }
+    // Team events/cursors/batches/summaries and room/seat mode state live in this same database
+    // and are group-scoped. Delete them in the same transaction, but never create team tables
+    // just to delete a group. Keep team_events last so earlier deletes are all inside the savepoint.
+    for (const table of [
+      'team_context_room_modes',
+      'team_context_seat_modes',
+      'team_member_batches',
+      'team_context_summaries',
+      'team_member_cursors',
+      'team_events'
+    ] as const) {
+      const present = this.db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get(table)
+      if (present) this.db.prepare(`DELETE FROM ${table} WHERE group_id = ?`).run(groupId)
+    }
   })
 }
 
@@ -264,7 +281,8 @@ const botGroupStoreDbMethods = {
   putBotGroup,
   deleteBotGroup,
   ...botGroupMailDbMethods,
-  ...botGroupMessageDbMethods
+  ...botGroupMessageDbMethods,
+  ...teamEventDbMethods
 }
 
 export type BotGroupStoreDbMethods = typeof botGroupStoreDbMethods

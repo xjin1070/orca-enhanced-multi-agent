@@ -17,11 +17,17 @@ import {
   readBotProgressViewModes,
   writeBotProgressViewModes
 } from './bot-group-progress-view'
+import {
+  resetBotGroupWorkflowStoreForTests,
+  setBotGroupWorkflowMode,
+  toggleBotGroupLeadAgent
+} from './bot-group-workflow'
 
 afterEach(() => {
   cleanup()
   window.localStorage.clear()
   resetBotGroupMemberSessionStoreForTests()
+  resetBotGroupWorkflowStoreForTests()
   collaborationMock.tasks = []
 })
 
@@ -554,7 +560,9 @@ describe('bot progress view preference storage', () => {
     fireEvent.click(aliceCard.querySelector('[data-bot-review-inbox-trigger]')!)
     window.removeEventListener('orca:open-group-review-inbox', inboxListener)
     expect(inboxRequests).toEqual([{ groupId: 'g', botId: 'a' }])
-    expect(aliceCard.textContent).toContain('进行中 1')
+    // Durable in_progress without a live session is waiting to continue, never reported as currently running.
+    expect(aliceCard.textContent).toContain('待继续 1')
+    expect(aliceCard.textContent).not.toContain('进行中 1')
     expect(aliceCard.textContent).toContain('已完成 1')
     expect(aliceCard.textContent).toContain('未完成 2')
     expect(aliceCard.textContent).toContain('实现模块 A')
@@ -690,5 +698,52 @@ describe('bot progress view preference storage', () => {
     expect(subagents.textContent).toContain('2 已完成')
     expect(subagents.textContent).toContain('1 失败')
     expect(subagents.textContent).toContain('架构审查')
+  })
+
+  it('marks every active lead in lead mode and only the first strict executor in badges, waiting state and status text', () => {
+    const carol = { id: 'c', hostId: 'local', name: 'Carol' } as Bot
+    const group = {
+      id: 'g',
+      members: [
+        { botId: 'a', sessionId: 'session-multi-a' },
+        { botId: 'b', sessionId: 'session-multi-b' },
+        { botId: 'c', sessionId: 'session-multi-c' }
+      ]
+    } as unknown as Parameters<typeof BotGroupProgressBoard>[0]['group']
+    setBotGroupWorkflowMode('g', 'lead', 'a')
+    toggleBotGroupLeadAgent('g', 'b')
+    const renderBoard = () => (
+      <BotGroupProgressBoard
+        members={[alice, bob, carol]}
+        reads={[read(alice, {}), read(bob, {}), read(carol, {})]}
+        group={group}
+      />
+    )
+    const view = render(renderBoard())
+    const card = (key: string) =>
+      view.container.querySelector(`[data-bot-progress-key="local:${key}"]`)!
+    expect(
+      view.container.querySelector('[data-bot-workflow-active="lead"]')?.textContent
+    ).toContain('主 Agent：Alice、Bob')
+    expect(card('a').querySelector('[data-bot-lead-badge]')?.textContent).toBe('主 Agent')
+    expect(card('b').querySelector('[data-bot-lead-badge]')?.textContent).toBe('主 Agent')
+    expect(card('c').querySelector('[data-bot-lead-badge]')).toBeNull()
+    expect(card('a').querySelector('[data-bot-assignment="waiting"]')).toBeNull()
+    expect(card('b').querySelector('[data-bot-assignment="waiting"]')).toBeNull()
+    expect(card('c').querySelector('[data-bot-assignment="waiting"]')?.textContent).toContain(
+      '分配任务：等待主 Agent 分配'
+    )
+    // Strict mode still has one executor: the first pick keeps the badge, later picks and members do not.
+    setBotGroupWorkflowMode('g', 'strict')
+    view.rerender(renderBoard())
+    const strictText = view.container.querySelector(
+      '[data-bot-workflow-active="strict"]'
+    )?.textContent
+    expect(strictText).toContain('执行 Agent：Alice')
+    expect(strictText).not.toContain('Bob')
+    expect(card('a').querySelector('[data-bot-lead-badge]')?.textContent).toBe('执行 Agent')
+    expect(card('b').querySelector('[data-bot-lead-badge]')).toBeNull()
+    expect(card('c').querySelector('[data-bot-lead-badge]')).toBeNull()
+    expect(card('b').querySelector('[data-bot-assignment="waiting"]')).toBeNull()
   })
 })

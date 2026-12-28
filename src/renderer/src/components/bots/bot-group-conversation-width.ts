@@ -3,15 +3,17 @@ import { useCallback, useState } from 'react'
 const STORAGE_KEY = 'orca.bot-group.conversation-content-width.v1'
 export const BOT_GROUP_CONVERSATION_MIN_WIDTH = 480
 export const BOT_GROUP_CONVERSATION_DEFAULT_WIDTH = 736
-export const BOT_GROUP_CONVERSATION_MAX_WIDTH = 1800
+/** Safety ceiling only. The handles clamp to the chat pane's live available width. */
+export const BOT_GROUP_CONVERSATION_MAX_WIDTH = 10_000
 const KEY_STEP_PX = 16
 const KEY_BIG_STEP_PX = 64
 
-export function clampBotGroupConversationWidth(width: number): number {
-  return Math.min(
-    BOT_GROUP_CONVERSATION_MAX_WIDTH,
-    Math.max(BOT_GROUP_CONVERSATION_MIN_WIDTH, Math.round(width))
-  )
+export function clampBotGroupConversationWidth(
+  width: number,
+  maxWidth: number = BOT_GROUP_CONVERSATION_MAX_WIDTH
+): number {
+  const upper = Math.max(BOT_GROUP_CONVERSATION_MIN_WIDTH, Math.round(maxWidth))
+  return Math.min(upper, Math.max(BOT_GROUP_CONVERSATION_MIN_WIDTH, Math.round(width)))
 }
 
 function readBotGroupConversationWidth(): number {
@@ -45,22 +47,25 @@ export function botGroupConversationWidthForKey(
   key: string,
   width: number,
   side: 'left' | 'right',
-  shiftKey = false
+  shiftKey = false,
+  maxWidth: number = BOT_GROUP_CONVERSATION_MAX_WIDTH
 ): number | null {
   const step = shiftKey ? KEY_BIG_STEP_PX : KEY_STEP_PX
+  const upper = Math.max(BOT_GROUP_CONVERSATION_MIN_WIDTH, Math.round(maxWidth))
+  const current = Math.min(width, upper)
   const next =
     key === 'Home'
       ? BOT_GROUP_CONVERSATION_MIN_WIDTH
       : key === 'End'
-        ? BOT_GROUP_CONVERSATION_MAX_WIDTH
+        ? upper
         : key === 'ArrowLeft'
           ? side === 'left'
-            ? width + step
-            : width - step
+            ? current + step
+            : current - step
           : key === 'ArrowRight'
             ? side === 'left'
-              ? width - step
-              : width + step
+              ? current - step
+              : current + step
             : null
-  return next === null ? null : clampBotGroupConversationWidth(next)
+  return next === null ? null : clampBotGroupConversationWidth(next, upper)
 }
