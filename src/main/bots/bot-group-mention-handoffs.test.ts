@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { withNamingReply } from './bot-group-mention-handoffs'
+import { withNamingReply } from './groups/bot-group-mention-handoffs'
 
 const speaker = { botId: 'scout', botName: 'Scout' }
 const OPEN = '\n<team_named_reply>\n'

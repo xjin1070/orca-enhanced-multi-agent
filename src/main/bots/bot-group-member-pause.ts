@@ -2,10 +2,10 @@ import {
   botGroupRoomMembers,
   type BotGroup,
   type BotGroupMember
-} from '../../shared/bots/bot-group'
+} from '../../shared/bots/groups/bot-group'
 import { runKeyedSerializedOperation } from '../../shared/concurrency/keyed-serialized-operations'
-import { releaseVerifiedGroupMail } from './bot-group-held-mail'
-import type { BotGroupRuntime } from './bot-group-runtime'
+import { releaseVerifiedGroupMail } from './groups/bot-group-held-mail'
+import type { BotGroupRuntime } from './groups/bot-group-runtime'
 
 export type BotGroupMemberSeat = { member: BotGroupMember; roomId: string }
 

@@ -1,9 +1,9 @@
 import { afterEach, expect, it } from 'vitest'
-import type { BotGroup, BotGroupMessage, BotGroupTurn } from '../../shared/bots/bot-group'
+import type { BotGroup, BotGroupMessage, BotGroupTurn } from '../../shared/bots/groups/bot-group'
 import type { Bot } from '../../shared/bot-types'
-import { prepareGroupMailBody } from './bot-group-peer-requests'
-import { room, setup } from './bot-group-recovery.test-fixture'
-import { reserveGroupTurns } from './bot-group-turn-reservation'
+import { prepareGroupMailBody } from './groups/bot-group-peer-requests'
+import { room, setup } from './groups/bot-group-recovery.test-fixture'
+import { reserveGroupTurns } from './groups/bot-group-turn-reservation'
 
 const previousTeamContext = process.env.ORCA_TEAM_CONTEXT_V1
 const GROUP_ID = 'release'

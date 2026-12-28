@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import type { Bot as BotRecord } from '../../../../shared/bot-types'
-import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-group'
+import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/groups/bot-group'
 import {
   BOT_GROUP_WORKFLOW_LABELS,
   BOT_GROUP_WORKFLOW_MODES,

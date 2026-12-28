@@ -1,9 +1,9 @@
-import type { BotGroupMessage } from '../../../../shared/bots/bot-group'
-import { withBotGroupTurnAnswer } from '../../../../shared/bots/bot-group'
-import { readBotGroupDisplayTurn } from '../../../../shared/bots/bot-group-turn-end'
-import { desktopStructuredTranscript } from '../native-chat/conversation/projection/structured-agent-session-message-projection'
+import type { BotGroupMessage } from '../../../../shared/bots/groups/bot-group'
+import { withBotGroupTurnAnswer } from '../../../../shared/bots/groups/bot-group'
+import { readBotGroupDisplayTurn } from '../../../../shared/bots/groups/bot-group-turn-end'
+import { desktopStructuredTranscript } from '../../runtime/native-chat/session-read/structured-agent-session-message-projection'
 import { createNativeChatMessageListProjection } from '../native-chat/conversation/projection/native-chat-message-list-projection'
-import type { BotGroupSession } from './BotGroupSessionReader'
+import type { BotGroupSession } from './groups/BotGroupSessionReader'
 import {
   extractBotOutputFiles,
   resolveBotOutputFilesWithToolPaths,

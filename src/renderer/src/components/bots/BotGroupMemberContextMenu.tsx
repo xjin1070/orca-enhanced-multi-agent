@@ -10,10 +10,10 @@ import {
 import { useTranslate } from '@/i18n/use-translate'
 import { updateBot } from '@/lib/bot-catalog'
 import type { Bot } from '../../../../shared/bot-types'
-import type { BotGroup } from '../../../../shared/bots/bot-group'
+import type { BotGroup } from '../../../../shared/bots/groups/bot-group'
 import { setBotGroupMemberPaused } from '../../lib/bot-group-member-pause'
-import { botErrorMessage } from './bot-presentation'
-import { openBotSettings } from './bot-settings-open'
+import { botErrorMessage } from './core/bot-presentation'
+import { openBotSettings } from '../../lib/bots/settings/bot-settings-open'
 
 /** Right-click menu for a Bot chip inside a group chat; left-click filtering stays untouched. */
 export function BotGroupMemberContextMenu({

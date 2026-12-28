@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../shared/bot-types'
-import type { BotGroup, BotGroupMember } from '../../shared/bots/bot-group'
+import type { BotGroup, BotGroupMember } from '../../shared/bots/groups/bot-group'
 import type { TeamEvent } from '../../shared/bots/team-context-types'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
@@ -11,11 +11,11 @@ import {
   botGroupMemberSeats,
   setBotGroupMemberPaused
 } from './bot-group-member-pause'
-import { createBotGroup, createBotGroupThread, updateBotGroup } from './bot-group-membership'
-import { runtimeBotGroups } from './bot-group-runtime'
+import { createBotGroup, createBotGroupThread, updateBotGroup } from './groups/bot-group-membership'
+import { runtimeBotGroups } from './groups/bot-group-runtime'
 
 const seats = vi.hoisted(() => ({ next: 0 }))
-vi.mock('./bot-group-member-sessions', async (importOriginal) => {
+vi.mock('./groups/bot-group-member-sessions', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
   return {
     ...actual,

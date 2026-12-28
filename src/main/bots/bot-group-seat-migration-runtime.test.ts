@@ -6,13 +6,13 @@ import { afterEach, expect, it } from 'vitest'
 import type { Bot } from '../../shared/bot-types'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
-import type { BotGroup } from '../../shared/bots/bot-group'
+import type { BotGroup } from '../../shared/bots/groups/bot-group'
 import {
   buildMigratedBotGroupRecord,
   planBotGroupSeatMigration,
   type BotGroupSeatReplacement
 } from '../../shared/bots/bot-group-seat-migration'
-import { runtimeBotGroups } from './bot-group-runtime'
+import { runtimeBotGroups } from './groups/bot-group-runtime'
 import {
   closeMigrationSession,
   countUnfinishedGroupTurns,
@@ -22,7 +22,7 @@ import {
   type BotGroupSeatLifecycle
 } from './bot-group-seat-migration-runtime'
 import { pendingBotSeatCount } from './bot-seat-registry'
-import { isBotHandoverSuppressed } from './bot-side-chat-handover'
+import { isBotHandoverSuppressed } from './runs/bot-side-chat-handover'
 
 const tempDirs: string[] = []
 afterEach(async () => {

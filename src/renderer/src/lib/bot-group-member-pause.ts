@@ -1,4 +1,4 @@
-import type { BotGroup } from '../../../shared/bots/bot-group'
+import type { BotGroup } from '../../../shared/bots/groups/bot-group'
 import { callBotGroupRpc } from './bot-group-rpc'
 
 /** Owner-only: pause or resume one Bot in this group; its global paused flag and other groups stay unchanged. */

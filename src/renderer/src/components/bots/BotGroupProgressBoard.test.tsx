@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../../shared/bot-types'
-import type { MemberRead } from './use-bot-group-items'
+import type { MemberRead } from './groups/use-bot-group-items'
 import { BotGroupProgressBoard } from './BotGroupProgressBoard'
 import {
   botGroupMemberSessionSnapshot,
@@ -35,7 +35,7 @@ const mocks = vi.hoisted(() => ({
   openBotSettings: vi.fn(),
   updateBot: vi.fn(async () => undefined)
 }))
-vi.mock('./bot-settings-open', () => ({ openBotSettings: mocks.openBotSettings }))
+vi.mock('@/lib/bots/settings/bot-settings-open', () => ({ openBotSettings: mocks.openBotSettings }))
 vi.mock('@/lib/bot-catalog', () => ({ updateBot: mocks.updateBot }))
 const collaborationMock = vi.hoisted(() => ({ tasks: [] as unknown[] }))
 vi.mock('./bot-group-collaboration-store', async (importOriginal) => {

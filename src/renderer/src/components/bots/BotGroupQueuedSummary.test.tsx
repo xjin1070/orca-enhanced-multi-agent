@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
-import type { BotGroupMessage } from '../../../../shared/bots/bot-group'
-import type { BotGroupSession } from './BotGroupSessionReader'
+import type { BotGroupMessage } from '../../../../shared/bots/groups/bot-group'
+import type { BotGroupSession } from './groups/BotGroupSessionReader'
 import { BotGroupQueuedSummary, groupQueueCountsByAgent } from './BotGroupQueuedSummary'
 
 afterEach(cleanup)

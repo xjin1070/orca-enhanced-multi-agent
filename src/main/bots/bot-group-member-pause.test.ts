@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { BotGroup } from '../../shared/bots/bot-group'
-import type { BotGroupRuntime } from './bot-group-runtime'
+import type { BotGroup } from '../../shared/bots/groups/bot-group'
+import type { BotGroupRuntime } from './groups/bot-group-runtime'
 import { botGroupMemberPausedForSession, setBotGroupMemberPaused } from './bot-group-member-pause'
 
 function fixture() {

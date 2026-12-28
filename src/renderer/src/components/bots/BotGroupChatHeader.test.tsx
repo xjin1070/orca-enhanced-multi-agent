@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../../shared/bot-types'
-import { BotGroupChatHeader } from './BotGroupChatHeader'
+import { BotGroupChatHeader } from './groups/BotGroupChatHeader'
 
 const mocks = vi.hoisted(() => ({
   openBotSettings: vi.fn(),

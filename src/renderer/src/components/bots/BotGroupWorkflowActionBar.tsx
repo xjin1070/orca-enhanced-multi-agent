@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { ArrowUp, Crown, ListTodo, ShieldCheck, Trophy, Users } from 'lucide-react'
 import type { Bot as BotRecord } from '../../../../shared/bot-types'
-import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-group'
+import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/groups/bot-group'
 import {
   BOT_GROUP_ACTION_LABELS,
   useBotGroupWorkflow,

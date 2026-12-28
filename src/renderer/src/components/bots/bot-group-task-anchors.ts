@@ -1,9 +1,9 @@
-import type { BotGroupMessage } from '../../../../shared/bots/bot-group'
+import type { BotGroupMessage } from '../../../../shared/bots/groups/bot-group'
 import {
   botGroupTurnHasSavedEnd,
   readBotGroupDisplayTurn
-} from '../../../../shared/bots/bot-group-turn-end'
-import type { BotGroupSession } from './BotGroupSessionReader'
+} from '../../../../shared/bots/groups/bot-group-turn-end'
+import type { BotGroupSession } from './groups/BotGroupSessionReader'
 
 export type BotGroupTaskAnchor = {
   operationId: string

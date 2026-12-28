@@ -1,4 +1,4 @@
-import type { BotGroupMember } from '../../shared/bots/bot-group'
+import type { BotGroupMember } from '../../shared/bots/groups/bot-group'
 
 /** In-memory reservations pending until the group/member record is durably stored. Never serialized. */
 export type PendingBotSeat = {

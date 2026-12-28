@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CheckCircle2, ChevronDown, ChevronUp, Crown, LocateFixed } from 'lucide-react'
-import type { BotGroupMessage } from '../../../../shared/bots/bot-group'
+import type { BotGroupMessage } from '../../../../shared/bots/groups/bot-group'
 import { latestBotGroupLeadSummary, type BotGroupLeadSummary } from './bot-group-lead-summary'
 import {
   hasViewedBotGroupLeadSummary,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import zh from '../../i18n/locales/zh.json'
-import { formatBotGroupAudience } from '../../../../shared/bots/bot-group-mentions'
+import { formatBotGroupAudience } from '../../../../shared/bots/groups/bot-group-mentions'
 
 type Translate = Parameters<typeof formatBotGroupAudience>[3]
 const groups = zh.bots.groups as unknown as Record<string, unknown>

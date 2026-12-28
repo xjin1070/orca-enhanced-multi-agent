@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BotGroup, BotGroupMessage } from '../../../../shared/bots/bot-group'
-import { makeTestBot } from '../../../../shared/bots/bot.test-fixture'
+import type { BotGroup, BotGroupMessage } from '../../../../shared/bots/groups/bot-group'
+import { makeTestBot } from '../../../../shared/bots/core/bot.test-fixture'
 import { dispatchNativeChatStructuredComposerText } from '../native-chat/composer/submit/native-chat-structured-composer-dispatch'
-import type { StructuredAgentSessionAttachmentPreparationControls } from '../native-chat/session/structured/delivery/structured-agent-session-send-slot'
+import type { StructuredAgentSessionAttachmentPreparationControls } from '../../lib/agent-session/messaging/structured-delivery/structured-agent-session-send-slot'
 
 const callBotRpcMock = vi.fn()
 const capabilityStateMock = vi.fn(() => 'supported')
@@ -32,7 +32,7 @@ vi.mock('../native-chat/host-access/use-native-chat-host-outage', () => ({
   useNativeChatHostOutage: () => hostOutage.current
 }))
 
-import { useBotGroupComposerTransport } from './use-bot-group-composer-transport'
+import { useBotGroupComposerTransport } from './groups/use-bot-group-composer-transport'
 
 const remoteGroup: BotGroup = {
   id: 'group-1',

@@ -10,7 +10,7 @@ import {
   CheckCircle2
 } from 'lucide-react'
 import type { Bot } from '../../../../shared/bot-types'
-import type { BotGroup } from '../../../../shared/bots/bot-group'
+import type { BotGroup } from '../../../../shared/bots/groups/bot-group'
 import { collaborationActions, useBotGroupCollaboration } from './bot-group-collaboration-store'
 
 type DraftFile = { name: string; mime: string; bytes: number; dataBase64: string }

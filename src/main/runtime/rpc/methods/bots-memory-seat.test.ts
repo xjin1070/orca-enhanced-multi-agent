@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { seatMemoryOf } from './bots-memory'
-import { botHomeFolder } from '../../../bots/bot-home'
+import { seatMemoryOf } from './bots/soul-memory/bots-memory'
+import { botHomeFolder } from '../../../bots/workspaces/bot-home'
 
 it('resolves memory forget only for the matching seat session and Bot', () => {
   const group = {

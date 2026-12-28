@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { appendBotGroupMessage, updateBotGroupMessage } from './bot-group-messages-db'
 import { appendTeamEvent, listTeamEvents, teamEventDbMethods } from './team-events-db'
-import type { BotGroupMessage } from '../../../../../shared/bots/bot-group'
+import type { BotGroupMessage } from '../../../../../shared/bots/groups/bot-group'
 import { backfillTeamMessageEvents } from './team-events-backfill'
 
 function rig() {

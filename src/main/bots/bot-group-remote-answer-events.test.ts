@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { BotGroup, BotGroupMessage, BotGroupRemoteAsk } from '../../shared/bots/bot-group'
-import { botGroupRoomMailAddress } from '../../shared/bots/bot-group-room-mail'
+import type { BotGroup, BotGroupMessage, BotGroupRemoteAsk } from '../../shared/bots/groups/bot-group'
+import { botGroupRoomMailAddress } from '../../shared/bots/groups/bot-group-room-mail'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
-import { remoteAnswerEventInput, remoteRoomMailArrived } from './bot-group-remote-answers'
-import type { BotGroupRuntime } from './bot-group-runtime'
-import { BotGroupStore } from './bot-group-store'
+import { remoteAnswerEventInput, remoteRoomMailArrived } from './groups/bot-group-remote-answers'
+import type { BotGroupRuntime } from './groups/bot-group-runtime'
+import { BotGroupStore } from './groups/bot-group-store'
 
 const ATLAS = {
   environmentId: 'env-s',
@@ -48,7 +48,7 @@ function room() {
     replyMode: { kind: 'mentions' }
   }
   groups.store.put(group)
-  const conversation = orchestration.openHomePeerMailConversation({
+  const conversation = orchestration.peerMail.openHomePeerMailConversation({
     environmentId: ATLAS.environmentId,
     peerFingerprint: 'fp-s',
     localParty: botGroupRoomMailAddress(group.id),
@@ -69,7 +69,7 @@ function room() {
     return message
   }
   const arrive = (requestId: string, answer: string) =>
-    orchestration.insertPeerMailMessage({
+    orchestration.peerMail.insertPeerMailMessage({
       conversationId: conversation.conversation_id,
       remoteParty: 'orca_session_id:atlas',
       message: {
@@ -82,7 +82,7 @@ function room() {
         payload: JSON.stringify({ requestId, botAnswer: { answers: 'your question' } })
       }
     })
-  const unread = () => orchestration.getUnreadMessages(botGroupRoomMailAddress(group.id))
+  const unread = () => orchestration.inbox.getUnreadMessages(botGroupRoomMailAddress(group.id))
   return { orchestration, db, groups, group, ask, arrive, unread }
 }
 

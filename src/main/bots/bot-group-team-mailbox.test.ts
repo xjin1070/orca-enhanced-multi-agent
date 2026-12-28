@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { prepareGroupMailBody } from './bot-group-peer-requests'
-import { room, setup } from './bot-group-recovery.test-fixture'
+import { prepareGroupMailBody } from './groups/bot-group-peer-requests'
+import { room, setup } from './groups/bot-group-recovery.test-fixture'
 
 it('prepends one frozen team-context block to group mailbox bodies and reuses the batch on native retries', () => {
   const previous = process.env.ORCA_TEAM_CONTEXT_V1

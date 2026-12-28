@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { formatBotWorkList, type BotWorkListResult } from '../../shared/bots/bot-work-list'
+import { formatBotWorkList, type BotWorkListResult } from '../../shared/bots/work/bot-work-list'
 import { parseExecutionHostId } from '../../shared/execution-host/execution-host'
 import type { CommandHandler } from '../dispatch/dispatch'
 import {

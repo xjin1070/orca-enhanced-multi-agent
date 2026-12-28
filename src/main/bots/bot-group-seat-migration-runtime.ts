@@ -7,7 +7,7 @@ import {
   type BotGroup,
   type BotGroupMember,
   type BotGroupMessage
-} from '../../shared/bots/bot-group'
+} from '../../shared/bots/groups/bot-group'
 import {
   assertBotGroupSeatMigrationPlanCurrent,
   planBotGroupSeatMigration,
@@ -16,8 +16,8 @@ import {
 } from '../../shared/bots/bot-group-seat-migration'
 import { runKeyedSerializedOperation } from '../../shared/concurrency/keyed-serialized-operations'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
-import { startBotSession } from './bot-chat-session'
-import type { BotGroupRuntime } from './bot-group-runtime'
+import { startBotSession } from './chats/bot-chat-session'
+import type { BotGroupRuntime } from './groups/bot-group-runtime'
 import {
   verifyMigrationBackupDirectory,
   verifyMigrationBackupForPlan
@@ -26,10 +26,10 @@ import {
   migrateBotGroupSeats,
   type MigrateBotGroupSeatsDeps
 } from './bot-group-seat-migration-executor'
-import { newBotGroupSeatPermissions } from './bot-home-permission-sync'
-import { removeBotGroupSeatHome } from './bot-home-workspace'
-import { closeMemberChat } from './bot-mail-chat'
-import { withoutBotHandover } from './bot-side-chat-handover'
+import { newBotGroupSeatPermissions } from './workspaces/bot-home-permission-sync'
+import { removeBotGroupSeatHome } from './workspaces/bot-home-workspace'
+import { closeMemberChat } from './chats/bot-mail-chat'
+import { withoutBotHandover } from './runs/bot-side-chat-handover'
 import {
   forgetPendingBotSeat,
   reservePendingBotSeat,

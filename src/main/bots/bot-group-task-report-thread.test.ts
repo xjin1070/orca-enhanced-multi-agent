@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../shared/bot-types'
-import type { BotGroup, BotGroupMessage } from '../../shared/bots/bot-group'
+import type { BotGroup, BotGroupMessage } from '../../shared/bots/groups/bot-group'
 import type { BotGroupTask } from '../../shared/bots/bot-group-collaboration'
-import type { BotGroupRuntime } from './bot-group-runtime'
+import type { BotGroupRuntime } from './groups/bot-group-runtime'
 import {
   appendBotGroupTaskDecisionReport,
   appendBotGroupTaskReport,

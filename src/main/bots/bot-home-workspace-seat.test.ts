@@ -2,8 +2,8 @@ import { mkdtemp, mkdir, writeFile, stat, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { removeBotGroupSeatHome } from './bot-home-workspace'
-import { localBotHomeFilesystem } from './bot-home'
+import { removeBotGroupSeatHome } from './workspaces/bot-home-workspace'
+import { localBotHomeFilesystem } from './workspaces/bot-home'
 
 it('removes an owned seat folder and workspace after containment and leaves ordinary bot homes alone', async () => {
   const root = await mkdtemp(join(tmpdir(), 'orca-seat-home-'))

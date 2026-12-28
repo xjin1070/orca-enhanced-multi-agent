@@ -35,7 +35,7 @@ import { formatBotGroupTaskCreatedAt } from './bot-group-task-created-time'
 import { NativeChatMarkdown } from '../native-chat/markdown/NativeChatMarkdown'
 import { NativeChatCodeBlock } from '../native-chat/markdown/code/NativeChatCodeBlock'
 import type { Bot } from '../../../../shared/bot-types'
-import type { BotGroup } from '../../../../shared/bots/bot-group'
+import type { BotGroup } from '../../../../shared/bots/groups/bot-group'
 import type {
   BotGroupTask,
   BotGroupTaskStatus

@@ -9,7 +9,7 @@ import {
   waitFor
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { BotGroup } from '../../../../shared/bots/bot-group'
+import type { BotGroup } from '../../../../shared/bots/groups/bot-group'
 import { BotGroupTaskPool } from './BotGroupTaskPool'
 import { requestBotGroupReviewInbox } from './bot-group-review-inbox'
 import {

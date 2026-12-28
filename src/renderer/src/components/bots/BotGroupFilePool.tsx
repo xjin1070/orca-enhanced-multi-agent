@@ -3,9 +3,9 @@ import { AtSign, Copy, Eye, FileText, FolderOpen, Paperclip } from 'lucide-react
 import { toast } from 'sonner'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { createNativeChatFileHref } from '../../../../shared/native-chat/file-access/native-chat-href-routing'
-import { nativeChatFileType } from '../native-chat/files/NativeChatFileCard'
+import { nativeChatFileType } from '../../../../shared/native-chat/attachments/native-chat-text-attachment-references'
 import { useNativeChatExplicitFileOpener } from '../native-chat/links/actions/use-native-chat-file-link-click'
-import type { useBotGroupFileContexts } from './BotGroupTranscriptOwner'
+import type { useBotGroupFileContexts } from './groups/BotGroupTranscriptOwner'
 import type { BotGroupPoolFile } from './bot-group-file-pool'
 import { BotGroupOutputFileContextMenu } from './BotGroupOutputFileContextMenu'
 

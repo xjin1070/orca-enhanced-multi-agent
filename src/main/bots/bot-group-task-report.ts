@@ -1,10 +1,10 @@
 import type { Bot } from '../../shared/bot-types'
-import type { BotGroup, BotGroupMessage } from '../../shared/bots/bot-group'
+import type { BotGroup, BotGroupMessage } from '../../shared/bots/groups/bot-group'
 import type {
   BotGroupTask,
   BotGroupTaskReviewArtifact
 } from '../../shared/bots/bot-group-collaboration'
-import type { BotGroupRuntime } from './bot-group-runtime'
+import type { BotGroupRuntime } from './groups/bot-group-runtime'
 
 const STATUS_LABEL: Record<string, string> = {
   pending: '待认领',

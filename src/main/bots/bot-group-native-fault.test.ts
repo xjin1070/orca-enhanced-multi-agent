@@ -22,10 +22,10 @@ import {
   createQueuedMessageTestRig,
   type QueuedMessageTestRig
 } from '../native-chat/agent-session-wire/host/testing/structured-agent-session-queued-message-rig.test-fixture'
-import { noteBotGroupMemberReply, resumeBotGroupReplies } from './bot-group-latest'
-import { room } from './bot-group-recovery.test-fixture'
-import { runtimeBotGroups } from './bot-group-runtime'
-import { reserveGroupTurns } from './bot-group-turn-reservation'
+import { noteBotGroupMemberReply, resumeBotGroupReplies } from './groups/bot-group-latest'
+import { room } from './groups/bot-group-recovery.test-fixture'
+import { runtimeBotGroups } from './groups/bot-group-runtime'
+import { reserveGroupTurns } from './groups/bot-group-turn-reservation'
 
 const GROUP_ID = 'release'
 const SESSION = 'bot-group-member-release'

@@ -2,8 +2,8 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../../shared/bot-types'
-import { botGroupFaces } from '../../../../shared/bots/bot-group-face-layout'
-import { BotGroupFaces } from './BotGroupFaces'
+import { botGroupFaces } from '../../../../shared/bots/groups/bot-group-face-layout'
+import { BotGroupFaces } from './groups/BotGroupFaces'
 
 vi.mock('./avatars/BotAvatar', () => ({
   BotAvatar: ({ bot, className }: { bot: Bot; className?: string }) => (

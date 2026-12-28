@@ -16,7 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { NativeChatEffortSlider } from '@/components/native-chat/session/options/controls/NativeChatEffortSlider'
 import { botRefKey } from '@/lib/bot-hosts'
 import type { Bot as BotRecord } from '../../../../shared/bot-types'
-import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/bot-group'
+import type { BotGroup as BotGroupRecord } from '../../../../shared/bots/groups/bot-group'
 import { formatContextTokenCount } from '../../../../shared/native-chat/native-chat-context-usage-summary'
 import { compactionSizeText } from './bot-group-compaction'
 import type { BotGroupChildWorkSummary } from './bot-group-child-work'
@@ -56,7 +56,7 @@ import {
   useBotGroupMemberSession,
   type BotGroupMemberSessionSnapshot
 } from './bot-group-member-session'
-import type { MemberRead } from './use-bot-group-items'
+import type { MemberRead } from './groups/use-bot-group-items'
 import {
   botGroupProgressTotals,
   botGroupTaskItems,

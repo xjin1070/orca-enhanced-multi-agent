@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown, Contact, Pencil, Save, X } from 'lucide-react'
 import type { Bot } from '../../../../shared/bot-types'
-import type { BotGroup } from '../../../../shared/bots/bot-group'
+import type { BotGroup } from '../../../../shared/bots/groups/bot-group'
 import type { BotPublicCard } from '../../../../shared/bots/bot-group-collaboration'
 import { collaborationActions, useBotGroupCollaboration } from './bot-group-collaboration-store'
 

@@ -11,10 +11,10 @@ import {
   NativeChatBotItemNoteRow
 } from '@/components/native-chat/bot-items/NativeChatBotItemNoteRow'
 import { folderWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
-import type { BotGroup } from '../../../../shared/bots/bot-group'
+import type { BotGroup } from '../../../../shared/bots/groups/bot-group'
 import { botItemInChats, type BotItemFilter } from '../../../../shared/bots/bot-item-groups'
-import { makeTestBotItem } from '../../../../shared/bots/bot-item.test-fixture'
-import { BotGroupItemsPanel } from './BotGroupItemsPanel'
+import { makeTestBotItem } from '../../../../shared/bots/items/bot-item.test-fixture'
+import { BotGroupItemsPanel } from './groups/BotGroupItemsPanel'
 
 const group: BotGroup = {
   id: 'group',

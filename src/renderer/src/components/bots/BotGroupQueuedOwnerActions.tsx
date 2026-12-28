@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowUp, Loader2, Pencil, Trash2 } from 'lucide-react'
-import type { BotGroupMessage } from '../../../../shared/bots/bot-group'
-import type { BotGroupSession } from './BotGroupSessionReader'
+import type { BotGroupMessage } from '../../../../shared/bots/groups/bot-group'
+import type { BotGroupSession } from './groups/BotGroupSessionReader'
 
 export type HeldGroupQueueAction = {
   session: BotGroupSession

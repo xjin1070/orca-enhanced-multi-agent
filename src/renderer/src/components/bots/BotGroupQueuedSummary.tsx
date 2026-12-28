@@ -1,6 +1,6 @@
 import { ListEnd } from 'lucide-react'
-import type { BotGroupMessage } from '../../../../shared/bots/bot-group'
-import type { BotGroupSession } from './BotGroupSessionReader'
+import type { BotGroupMessage } from '../../../../shared/bots/groups/bot-group'
+import type { BotGroupSession } from './groups/BotGroupSessionReader'
 import { heldGroupQueueActionsOf } from './BotGroupQueuedOwnerActions'
 
 /** Counts live queue holds, so canceled, sent-now and already-running posts leave the summary immediately. */

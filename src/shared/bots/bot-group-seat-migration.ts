@@ -1,5 +1,5 @@
-import type { BotGroup } from './bot-group'
-import { botGroupRoomMembers } from './bot-group'
+import type { BotGroup } from './groups/bot-group'
+import { botGroupRoomMembers } from './groups/bot-group'
 
 export type BotGroupSeatMigrationPlan = {
   version: 1

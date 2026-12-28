@@ -1,4 +1,4 @@
-import type { BotGroupMessage } from '../../../../../shared/bots/bot-group'
+import type { BotGroupMessage } from '../../../../../shared/bots/groups/bot-group'
 import type { TeamEventActor } from '../../../../../shared/bots/team-context-types'
 import type { OrchestrationDbConnection } from '../orchestration-db'
 import { appendTeamEvent, ensureTeamContextTables } from './team-events-db'

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Bot } from '../../shared/bot-types'
-import type { BotGroup } from '../../shared/bots/bot-group'
+import type { BotGroup } from '../../shared/bots/groups/bot-group'
 import { resolveBotSessionActor } from './bot-session-actor'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
 

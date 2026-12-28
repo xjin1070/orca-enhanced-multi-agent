@@ -1,5 +1,6 @@
 import { Paperclip } from 'lucide-react'
-import { NativeChatFileCard, nativeChatFileType } from '../native-chat/files/NativeChatFileCard'
+import { NativeChatFileCard } from '../native-chat/files/NativeChatFileCard'
+import { nativeChatFileType } from '../../../../shared/native-chat/attachments/native-chat-text-attachment-references'
 import type { NativeChatFileOpener } from '../native-chat/links/actions/use-native-chat-file-link-click'
 import { createNativeChatFileHref } from '../../../../shared/native-chat/file-access/native-chat-href-routing'
 import type { BotOutputFile } from './bot-output-files'

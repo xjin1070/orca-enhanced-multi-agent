@@ -2,7 +2,6 @@ import { expect, it } from 'vitest'
 import {
   setBotGroupLeadAgent,
   setBotGroupWorkflowMode,
-  useBotGroupWorkflow,
   botGroupWorkflowState
 } from './bot-group-workflow'
 it('keeps the selected lead across mode switches until explicitly changed or cleared', () => {

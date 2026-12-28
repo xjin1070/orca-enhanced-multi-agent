@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import type { BotGroup } from '../../shared/bots/bot-group'
+import type { BotGroup } from '../../shared/bots/groups/bot-group'
 import { planBotGroupSeatMigration } from '../../shared/bots/bot-group-seat-migration'
 import {
   migrateBotGroupSeats,

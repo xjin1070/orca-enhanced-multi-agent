@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { BotGroupMessage } from '../../../../shared/bots/bot-group'
+import type { BotGroupMessage } from '../../../../shared/bots/groups/bot-group'
 import { botGroupOutputCount, filterBotGroupOutputs } from './bot-group-output-filter'
 
 type Row = BotGroupMessage & { detached?: true }

@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { orchestrationMailFixture } from '../../shared/agent-session/orchestration-mail.test-fixture'
 import { ORCA_SESSION_ADDRESS_PREFIX } from '../../shared/agent-session/identity/orca-session-address-prefix'
-import { botGroupRoomMembers } from '../../shared/bots/bot-group'
+import { botGroupRoomMembers } from '../../shared/bots/groups/bot-group'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { createStructuredMailboxPointerHost } from '../runtime/orchestration/mailbox/structured-pointer/structured-mailbox-pointer-host'
 import { settleStructuredMailAttempt } from '../runtime/orchestration/mailbox/structured-mail/structured-mail-custody'
 import type { StructuredMailSendRow } from '../runtime/orchestration/db/messages/structured-mail-send-store'
-import { botMailOwner, type BotGroupRuntime } from './bot-group-runtime'
+import { botMailOwner, type BotGroupRuntime } from './groups/bot-group-runtime'
 
 /** Test-build only. Never active unless ORCA_TEAM_MAIL_DRILL=deliver. */
 export async function deliverTeamMailDrill(
@@ -56,7 +56,7 @@ export async function deliverTeamMailDrill(
   groups.store.bindPeerMail(boundMailId, rootTurn.operationId)
   const operationId = mintAgentSessionOperationId(Date.now())
   const mailbox = `${ORCA_SESSION_ADDRESS_PREFIX}${member.sessionId}`
-  const mail = groups.db.insertMessage({
+  const mail = groups.db.messages.insertMessage({
     from: 'term_worker',
     to: mailbox,
     subject: 'Review complete',
@@ -104,7 +104,7 @@ export async function deliverTeamMailDrill(
     operation_id: operationId,
     minted_at_ms: Date.now()
   }
-  if (!groups.db.reserveStructuredMailSend(attempt, undefined, true, true)) {
+  if (!groups.db.structuredMailSends.reserveStructuredMailSend(attempt, undefined, true, true)) {
     throw new Error('mail drill message is already reserved')
   }
   const settleAttempt = async (tries: number): Promise<void> => {
@@ -115,7 +115,7 @@ export async function deliverTeamMailDrill(
       if (groups.db.isClosed) {
         return
       }
-      const current = groups.db.getStructuredMailSend(mailbox, mail.id)
+      const current = groups.db.structuredMailSends.getStructuredMailSend(mailbox, mail.id)
       if (!current) {
         return
       }
@@ -145,7 +145,7 @@ export async function deliverTeamMailDrill(
       stillOwed: () => true
     })
   } catch (error) {
-    groups.db.releaseStructuredMailSend(attempt)
+    groups.db.structuredMailSends.releaseStructuredMailSend(attempt)
     throw error
   }
   if (outcome.kind === 'queued') {
@@ -154,7 +154,7 @@ export async function deliverTeamMailDrill(
   } else if (outcome.kind === 'sent') {
     await settleAttempt(1).catch(() => undefined)
   } else {
-    groups.db.releaseStructuredMailSend(attempt)
+    groups.db.structuredMailSends.releaseStructuredMailSend(attempt)
   }
   return {
     operationId,

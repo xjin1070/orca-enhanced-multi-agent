@@ -1,5 +1,5 @@
-import type { BotGroup } from '../../shared/bots/bot-group'
-import { botGroupRoomMembers } from '../../shared/bots/bot-group'
+import type { BotGroup } from '../../shared/bots/groups/bot-group'
+import { botGroupRoomMembers } from '../../shared/bots/groups/bot-group'
 import {
   buildMigratedBotGroupRecord,
   type BotGroupSeatMigrationPlan,

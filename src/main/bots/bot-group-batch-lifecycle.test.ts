@@ -1,10 +1,10 @@
 import { beforeEach, expect, it, onTestFinished, vi } from 'vitest'
-import type { BotGroup } from '../../shared/bots/bot-group'
+import type { BotGroup } from '../../shared/bots/groups/bot-group'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { runtimeBotGroups } from './bot-group-runtime'
+import { runtimeBotGroups } from './groups/bot-group-runtime'
 import { setBotGroupMemberPaused } from './bot-group-member-pause'
-import { settleWithdrawnGroupTurns } from './bot-group-stopped-turn'
+import { settleWithdrawnGroupTurns } from './groups/bot-group-stopped-turn'
 
 type QueuedCard = { state: string; messageId: string; body: { command?: string } }
 type NativeState = {
@@ -27,10 +27,12 @@ const native = vi.hoisted(() => {
   return {
     state,
     host: {
-      cancel: async (...args: unknown[]) => {
-        state.cancelCalls.push(args)
-        if (state.cancelError) throw state.cancelError
-        return { ok: true, value: state.cancelValue }
+      mutations: {
+        cancel: async (...args: unknown[]) => {
+          state.cancelCalls.push(args)
+          if (state.cancelError) throw state.cancelError
+          return { ok: true, value: state.cancelValue }
+        }
       },
       deps: { store: { requireWritableRecord: () => ({ lease: { runtimeFence: 1 } }) } },
       conversation: async (sessionId: string) => ({

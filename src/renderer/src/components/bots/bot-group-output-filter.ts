@@ -1,4 +1,4 @@
-import type { BotGroupMessage } from '../../../../shared/bots/bot-group'
+import type { BotGroupMessage } from '../../../../shared/bots/groups/bot-group'
 
 type FilterableRoomRow = BotGroupMessage & { detached?: true }
 

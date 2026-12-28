@@ -1,6 +1,6 @@
 import type { Bot } from '../../shared/bot-types'
-import type { BotGroup } from '../../shared/bots/bot-group'
-import { botGroupRoomMembers } from '../../shared/bots/bot-group'
+import type { BotGroup } from '../../shared/bots/groups/bot-group'
+import { botGroupRoomMembers } from '../../shared/bots/groups/bot-group'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
 
 /** Identity for rules/tools comes from the real Bot; all memory files and records belong to ownerKey/home. */

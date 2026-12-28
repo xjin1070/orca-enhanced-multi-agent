@@ -5,8 +5,8 @@ import type {
 } from '../../shared/agent-session/journal/agent-session-journal-types'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { runtimeBotGroups } from './bot-group-runtime'
-import { resumeBotGroupReplies } from './bot-group-latest'
+import { runtimeBotGroups } from './groups/bot-group-runtime'
+import { resumeBotGroupReplies } from './groups/bot-group-latest'
 
 const journal = vi.hoisted(() => vi.fn())
 vi.mock('./hosts/bot-structured-host', async (load) => ({

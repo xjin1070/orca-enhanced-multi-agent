@@ -1,4 +1,4 @@
-import type { BotGroupRuntime } from './bot-group-runtime'
+import type { BotGroupRuntime } from './groups/bot-group-runtime'
 
 /** Test-build only: hold a native completion before any group reply/cursor write. */
 export function withholdNativeCompletion(ended: { completed: boolean } | null): void {

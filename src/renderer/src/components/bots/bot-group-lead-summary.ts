@@ -1,4 +1,4 @@
-import type { BotGroupMessage } from '../../../../shared/bots/bot-group'
+import type { BotGroupMessage } from '../../../../shared/bots/groups/bot-group'
 
 export type BotGroupLeadSummary = {
   operationId: string

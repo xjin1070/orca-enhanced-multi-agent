@@ -9,6 +9,7 @@ type Decision = { carried?: readonly string[]; ended?: readonly string[]; held?:
 const row = (id: string): MailOwnershipRow => ({
   id,
   sequence: 1,
+  priority: 'normal',
   thread_id: null,
   from_handle: 'sender',
   reply_to: null
@@ -36,7 +37,7 @@ function ownerFor(
 function dbWith(ids: readonly string[]): OrchestrationDb {
   const rows = new Map(ids.map((id) => [id, row(id)]))
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: ownerAdjustedOwed only reads getMessageById.
-  return { getMessageById: (id: string) => rows.get(id) } as unknown as OrchestrationDb
+  return { inbox: { getMessageById: (id: string) => rows.get(id) } } as unknown as OrchestrationDb
 }
 
 describe('ownerAdjustedOwed whole-card coverage', () => {

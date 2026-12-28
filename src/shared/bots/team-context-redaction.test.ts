@@ -165,9 +165,9 @@ describe('redactTeamPaths', () => {
     expect(JSON.stringify(original)).toBe(before)
     expect(result.payload.path).toBe(LOCAL)
     result.payload.tags[0] = 'changed'
-    result.payload.nested[0]![0] = 'changed'
+    ;(result.payload.nested[0] as string[])[0] = 'changed'
     expect(original.payload.tags[0]).toBe('local')
-    expect(original.payload.nested[0]![0]).toBe(String.raw`C:\Users\Alice\private\nested.txt`)
+    expect((original.payload.nested[0] as string[])[0]).toBe(String.raw`C:\Users\Alice\private\nested.txt`)
   })
 
   it('preserves punctuation, Markdown wrappers, relative paths, routes and XML tags', () => {

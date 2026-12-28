@@ -20,7 +20,7 @@ function accepted(body: JournalMailObservation['body']): JournalMailObservation 
 
 function setup() {
   const db = new OrchestrationDb(':memory:')
-  const admitted = db.admitBotRequest({
+  const admitted = db.botRequests.admitBotRequest({
     rootKey: 'team-context-whole-root',
     fromBotId: 'bot-a',
     toBotId: 'bot-b',
@@ -49,7 +49,7 @@ function setup() {
     operation_id: 'mail-operation-1',
     minted_at_ms: 1
   }
-  expect(db.reserveStructuredMailSend(attempt, undefined, true)).toBe(true)
+  expect(db.structuredMailSends.reserveStructuredMailSend(attempt, undefined, true)).toBe(true)
   const built = structuredMailMessage({
     db,
     mailboxHandle: MAILBOX,
@@ -101,11 +101,11 @@ it('marks the accepted prefixed mail read and records its session taker', () => 
       renew: false,
       wake: false
     })
-    const stored = world.db.getMessageById(world.message.id)
+    const stored = world.db.inbox.getMessageById(world.message.id)
     expect(stored).toMatchObject({ read: 1 })
     expect(stored?.delivered_at).not.toBeNull()
     expect(getQuestionTaker(world.db, world.message.id)).toBe(`session:${SESSION}`)
-    expect(world.db.getStructuredMailSend(MAILBOX, world.message.id)).toBeUndefined()
+    expect(world.db.structuredMailSends.getStructuredMailSend(MAILBOX, world.message.id)).toBeUndefined()
   } finally {
     world.db.close()
   }

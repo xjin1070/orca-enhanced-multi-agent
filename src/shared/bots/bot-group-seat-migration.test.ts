@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { BotGroup } from './bot-group'
+import type { BotGroup } from './groups/bot-group'
 import {
   assertBotGroupSeatMigrationPlanCurrent,
   buildMigratedBotGroupRecord,

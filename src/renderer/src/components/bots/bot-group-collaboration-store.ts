@@ -1,7 +1,7 @@
 import type { RpcMethodName } from '../../../../shared/rpc-contract/rpc-params-catalog.generated'
 import { useEffect, useSyncExternalStore } from 'react'
 import { callBotRpc } from '@/lib/bot-hosts'
-import type { BotGroup } from '../../../../shared/bots/bot-group'
+import type { BotGroup } from '../../../../shared/bots/groups/bot-group'
 import type {
   BotGroupCollaborationSnapshot,
   BotGroupTaskPatch

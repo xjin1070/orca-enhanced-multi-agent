@@ -1,4 +1,4 @@
-import type { BotItemStatus } from '../../../../shared/bots/bot-items'
+import type { BotItemStatus } from '../../../../shared/bots/items/bot-items'
 import type {
   BotGroupTask,
   BotGroupTaskStatus
